@@ -22,7 +22,8 @@ The CLI is not a project dependency, so run it from the project root:
 
 - `npx trigger.dev@latest login` — authenticate once (opens a browser).
 - `npx trigger.dev@latest dev` — run the development worker; it needs
-  `TRIGGER_SECRET_KEY` (dev key, `tr_dev_...`) in `.env`.
+  `TRIGGER_SECRET_KEY` (dev key, `tr_dev_...`) in `.env`. That key is local only;
+  never sync it to Railway (see "Railway deployment" below).
 
 Import everything from `@trigger.dev/sdk` (never `@trigger.dev/sdk/v3`), export
 every task including subtasks, use the built-in `fetch`, and never wrap `wait.*`,
@@ -61,6 +62,24 @@ https://ai-gateway.vercel.sh/v1/models works.
   with a fake Bot API and a fake reply generator, so no network, real token or
   Gateway credits are needed.
 - `npm run test:api` covers the unauthenticated webhook responses (401/405).
+
+## Railway deployment
+
+Railway's service environment holds the production values; `.env` is a
+development file. Its `TRIGGER_SECRET_KEY` is a dev key (`tr_dev_...`) and must
+never reach Railway.
+
+- Whenever environment variables are synced to Railway — the `use-railway`
+  skill's env sync, `mcp__railway__set_variables`, or
+  `railway variables --set` — exclude `TRIGGER_SECRET_KEY`. Read the keys from
+  `.env`, drop that one, and push the rest.
+- Never include it "to be safe", in a dumped `.env`, or in any bulk set: Railway
+  already has the production key there, and setting variables triggers a
+  redeploy, so an overwrite breaks production tasks. Changing it is a separate,
+  explicit action a human asks for by name.
+- After a sync, confirm `TRIGGER_SECRET_KEY` is still present and was not
+  replaced (`list_variables` reports sealed variables by name only, so its value
+  cannot be read back).
 
 ## Hono CLI
 
