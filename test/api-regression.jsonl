@@ -1,0 +1,20 @@
+{"path":"/","expect":{"status":200,"body":{"service":"ai-assistant","status":"ok"}}}
+{"path":"/api/health","expect":{"status":200,"body":{"status":"ok","service":"ai-assistant"}}}
+{"path":"/api/models","expect":{"status":200}}
+{"path":"/api/conversations","expect":{"status":200,"body":{"total":0}}}
+{"path":"/api/conversations?limit=abc","expect":{"status":400,"body":{"error":"Validation failed"}}}
+{"method":"POST","path":"/api/conversations","body":{"title":""},"expect":{"status":400,"body":{"error":"Validation failed"}}}
+{"method":"POST","path":"/api/conversations","body":{},"expect":{"status":400,"body":{"error":"Validation failed"}}}
+{"method":"POST","path":"/api/conversations","body":{"title":"First chat"},"save":{"id":".id"},"expect":{"status":201,"body":{"title":"First chat"}}}
+{"path":"/api/conversations/{{id}}","expect":{"status":200,"body":{"title":"First chat"}}}
+{"path":"/api/conversations","expect":{"status":200,"body":{"total":1}}}
+{"path":"/api/conversations?limit=1","expect":{"status":200,"body":{"total":1}}}
+{"method":"POST","path":"/api/conversations/{{id}}/messages","body":{"role":"user","content":"Hello there"},"expect":{"status":201,"body":{"role":"user","content":"Hello there"}}}
+{"method":"POST","path":"/api/conversations/{{id}}/messages","body":{"role":"system","content":"nope"},"expect":{"status":400,"body":{"error":"Validation failed"}}}
+{"path":"/api/conversations/{{id}}/messages","expect":{"status":200,"body":{"total":1}}}
+{"path":"/api/conversations/00000000-0000-0000-0000-000000000000/messages","expect":{"status":404,"body":{"error":"Not Found"}}}
+{"method":"DELETE","path":"/api/conversations/{{id}}","expect":{"status":204}}
+{"path":"/api/conversations/{{id}}","expect":{"status":404,"body":{"error":"Not Found"}}}
+{"path":"/api/nope","expect":{"status":404,"body":{"error":"Not Found"}}}
+{"method":"POST","path":"/","expect":{"status":405,"body":{"error":"Method Not Allowed"}}}
+{"method":"PUT","path":"/api/health","expect":{"status":405,"body":{"error":"Method Not Allowed"}}}
