@@ -6,7 +6,10 @@
     "dev": "tsx watch src/index.ts",
     "build": "tsc",
     "start": "node dist/index.js",
-    "test:api": "hono batch test/api-regression.jsonl src/app.ts"
+    "typecheck": "tsc --noEmit",
+    "test:api": "hono batch test/api-regression.jsonl src/app.ts",
+    "test:telegram": "tsx --test --test-isolation=none test/telegram.test.ts",
+    "telegram:webhook": "tsx src/scripts/telegram-webhook.ts"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.4",
