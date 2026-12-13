@@ -18,3 +18,4 @@
 {"path":"/api/nope","expect":{"status":404,"body":{"error":"Not Found"}}}
 {"method":"POST","path":"/","expect":{"status":405,"body":{"error":"Method Not Allowed"}}}
 {"method":"PUT","path":"/api/health","expect":{"status":405,"body":{"error":"Method Not Allowed"}}}
+{"path":"/marco","expect":{"status":200,"body":"polo"}}

@@ -35,6 +35,8 @@ app.get('/', (c) => {
   })
 })
 
+app.get('/marco', (c) => c.text('polo'))
+
 app.route('/api', api)
 
 app.notFound((c) => {
