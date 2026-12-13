@@ -10,6 +10,34 @@ The commands below are written for npm. If the project has a `pnpm-lock.yaml`, `
 - `npm run dev` starts the server with tsx in watch mode. It is for humans; do not start it to check your work.
 - `npm run build` compiles with tsc to `dist/`; `npm start` runs it.
 
+`tsconfig.json` typechecks every source file, including the root-level
+`trigger.config.ts`, so it cannot pin `rootDir`/`outDir`. `tsconfig.build.json`
+adds those back and limits the emit to `src/`, which is what `npm run build` uses.
+
+## Background tasks (Trigger.dev)
+
+Background tasks live in `src/trigger/` and are configured by `trigger.config.ts`
+(project `proj_gkofiikwjjdvsmldidnm`, `dirs: ["./src/trigger"]`, `maxDuration: 300`).
+The CLI is not a project dependency, so run it from the project root:
+
+- `npx trigger.dev@latest login` — authenticate once (opens a browser).
+- `npx trigger.dev@latest dev` — run the development worker; it needs
+  `TRIGGER_SECRET_KEY` (dev key, `tr_dev_...`) in `.env`.
+
+Import everything from `@trigger.dev/sdk` (never `@trigger.dev/sdk/v3`), export
+every task including subtasks, use the built-in `fetch`, and never wrap `wait.*`,
+`triggerAndWait` or `batchTriggerAndWait` in `Promise.all`. Keep
+`@trigger.dev/sdk` and `@trigger.dev/build` pinned to the same exact version, or
+the CLI refuses to start.
+
+The Trigger.dev MCP server is wired into this Harness profile by the local bundle
+in `.dsh-bundles/trigger-mcp/`: its tools appear as `mcp__trigger__*` and load on
+demand via `mcp__trigger__load_tools`. It pins the CLI to 4.9.7 and points at
+this project; environment-scoped calls default to `dev` but can target
+`staging`, `preview` or `prod`, so name the environment you mean. The Trigger.dev
+agent skills live in `.agents/skills/trigger-*` and are announced by the marked
+block at the end of this file; load one before changing task code.
+
 ## Telegram AI bot
 
 `POST /telegram/webhook` is implemented in `src/routes/telegram.ts` and mounted in
@@ -51,3 +79,9 @@ npx hono batch test/api-regression.jsonl src/app.ts -e ai -e @ai-sdk/gateway
 ## Docs
 
 Fetch https://hono.dev/llms.txt to find the page, then fetch it with the `Accept: text/markdown` header, for example `curl -H "Accept: text/markdown" https://hono.dev/docs/guides/best-practices`.
+
+<!-- TRIGGER.DEV SKILLS START -->
+## Trigger.dev agent skills
+
+This project has Trigger.dev agent skills installed in `.agents/skills/`. Before writing or changing Trigger.dev code (background tasks, scheduled tasks, realtime, or chat.agent AI agents), load the most relevant skill: `trigger-authoring-chat-agent`, `trigger-authoring-tasks`, `trigger-chat-agent-advanced`, `trigger-cost-savings`, `trigger-getting-started`, `trigger-realtime-and-frontend`.
+<!-- TRIGGER.DEV SKILLS END -->

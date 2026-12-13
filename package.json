@@ -4,7 +4,7 @@
   "packageManager": "pnpm@11.24.0",
   "scripts": {
     "dev": "tsx watch src/index.ts",
-    "build": "tsc",
+    "build": "tsc -p tsconfig.build.json",
     "start": "node dist/index.js",
     "typecheck": "tsc --noEmit",
     "test:api": "hono batch test/api-regression.jsonl src/app.ts -e ai -e @ai-sdk/gateway",
@@ -16,11 +16,13 @@
     "@hono/node-server": "^2.1.4",
     "@neon/config": "^1.14.20",
     "@neon/env": "^2.1.23",
+    "@trigger.dev/sdk": "4.9.7",
     "ai": "^7.1.5",
     "hono": "^5.0.0"
   },
   "devDependencies": {
     "@hono/cli": "^1.0.0",
+    "@trigger.dev/build": "4.9.7",
     "@types/node": "^26.1.1",
     "tsx": "^4.23.0",
     "typescript": "^7.0.2"
