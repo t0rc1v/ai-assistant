@@ -7,14 +7,16 @@
     "build": "tsc",
     "start": "node dist/index.js",
     "typecheck": "tsc --noEmit",
-    "test:api": "hono batch test/api-regression.jsonl src/app.ts",
+    "test:api": "hono batch test/api-regression.jsonl src/app.ts -e ai -e @ai-sdk/gateway",
     "test:telegram": "tsx --test --test-isolation=none test/telegram.test.ts",
     "telegram:webhook": "tsx src/scripts/telegram-webhook.ts"
   },
   "dependencies": {
+    "@ai-sdk/gateway": "^4.0.167",
     "@hono/node-server": "^2.1.4",
     "@neon/config": "^1.14.20",
     "@neon/env": "^2.1.23",
+    "ai": "^7.1.5",
     "hono": "^5.0.0"
   },
   "devDependencies": {

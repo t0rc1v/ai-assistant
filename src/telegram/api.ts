@@ -13,13 +13,6 @@ export type SendMessagePayload = {
   reply_parameters?: ReplyParameters
 }
 
-export type CopyMessagePayload = {
-  chat_id: number | string
-  from_chat_id: number | string
-  message_id: number
-  reply_parameters?: ReplyParameters
-}
-
 export type SetWebhookPayload = {
   url: string
   secret_token?: string
@@ -28,10 +21,9 @@ export type SetWebhookPayload = {
   drop_pending_updates?: boolean
 }
 
-/** The two Bot API methods an echo bot needs; swapped for a fake in tests. */
-export type EchoSender = {
+/** The Bot API method the webhook needs; swapped for a fake in tests. */
+export type MessageSender = {
   sendMessage: (payload: SendMessagePayload) => Promise<unknown>
-  copyMessage: (payload: CopyMessagePayload) => Promise<unknown>
 }
 
 type TelegramEnvelope<T> = {
@@ -71,7 +63,7 @@ export class TelegramApiError extends Error {
   }
 }
 
-export class TelegramApi implements EchoSender {
+export class TelegramApi implements MessageSender {
   readonly #token: string
   readonly #apiBaseUrl: string
   readonly #fetch: FetchLike
@@ -116,10 +108,6 @@ export class TelegramApi implements EchoSender {
 
   sendMessage(payload: SendMessagePayload): Promise<TelegramMessage> {
     return this.call<TelegramMessage>('sendMessage', payload)
-  }
-
-  copyMessage(payload: CopyMessagePayload): Promise<TelegramMessage> {
-    return this.call<TelegramMessage>('copyMessage', payload)
   }
 
   getMe(): Promise<TelegramUser> {

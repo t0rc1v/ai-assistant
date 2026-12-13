@@ -41,6 +41,21 @@ export type TelegramConfig = {
   apiBaseUrl: string
 }
 
+export type AiConfig = {
+  /** AI Gateway credential, sent by the AI SDK as a bearer token. */
+  apiKey: string
+  /** Gateway model slug in `provider/model` form. */
+  model: string
+}
+
+/**
+ * Default model, picked from https://ai-gateway.vercel.sh/v1/models as the
+ * cheapest broadly available chat model: $0.10 per million input tokens and
+ * $0.40 per million output tokens, a 1M-token context, and strong multilingual
+ * coverage. Set `AI_MODEL` to use a different slug.
+ */
+export const DEFAULT_AI_MODEL = 'google/gemini-2.5-flash-lite'
+
 export const getTelegramBotToken = (): string => requireEnv('TELEGRAM_BOT_TOKEN')
 
 export const getTelegramWebhookSecret = (): string => requireEnv('TELEGRAM_WEBHOOK_SECRET')
@@ -59,4 +74,14 @@ export const getTelegramConfig = (): TelegramConfig => ({
 export const getTelegramApiConfig = (): Pick<TelegramConfig, 'token' | 'apiBaseUrl'> => ({
   token: getTelegramBotToken(),
   apiBaseUrl: getTelegramApiBaseUrl(),
+})
+
+export const getAiGatewayApiKey = (): string => requireEnv('AI_GATEWAY_API_KEY')
+
+export const getAiModel = (): string => readEnv('AI_MODEL') ?? DEFAULT_AI_MODEL
+
+/** Everything needed to generate a reply through the AI Gateway. */
+export const getAiConfig = (): AiConfig => ({
+  apiKey: getAiGatewayApiKey(),
+  model: getAiModel(),
 })

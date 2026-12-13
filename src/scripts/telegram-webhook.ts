@@ -150,7 +150,7 @@ const main = async (): Promise<void> => {
       console.log(`  allowed updates:   ${allowedUpdates.join(', ')}`)
       console.log(`  max connections:   ${maxConnections}`)
       console.log(`  drop pending:      ${values['drop-pending']}`)
-      console.log('\nSend the bot a message on Telegram to hear it echo back.')
+      console.log('\nSend the bot a message on Telegram to get an AI reply.')
       return
     }
 

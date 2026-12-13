@@ -1,7 +1,9 @@
 # ai-assistant
 
-A [Hono](https://hono.dev) app on Node.js, including a simple Telegram echo bot
-webhook.
+A [Hono](https://hono.dev) app on Node.js, including a Telegram bot webhook that
+answers messages with an AI-generated reply from the
+[Vercel AI Gateway](https://vercel.com/docs/ai-gateway) via the
+[AI SDK](https://ai-sdk.dev).
 
 ## Run
 
@@ -12,16 +14,24 @@ pnpm dev
 
 Open http://localhost:3000.
 
-## Telegram echo bot
+## Telegram AI bot
 
 `POST /telegram/webhook` receives Telegram updates, verifies the
-`X-Telegram-Bot-Api-Secret-Token` header, and echoes the message back to the
-same chat:
+`X-Telegram-Bot-Api-Secret-Token` header, and answers in the same chat:
 
-- text messages and media captions are sent back as text (`sendMessage`),
-- stickers, photos, voice notes and other content are copied back as-is
-  (`copyMessage`),
-- each reply quotes the message it echoes.
+- the message text (or the caption of a photo, video, ...) is sent to the model
+  named by `AI_MODEL`, through the AI Gateway, with `generateText` from the AI
+  SDK,
+- the generated text is sent back with `sendMessage` and quotes the message it
+  answers, as plain text with no Markdown rendering,
+- content without text or a caption (stickers, voice notes, ...) gets a short
+  notice instead of a model call,
+- if generation fails, the bot apologizes rather than leaving the message
+  unanswered; the failure is logged with the update id.
+
+Replies are single-turn: the bot does not store conversation history. The
+user's message text leaves the server and goes to the AI Gateway and the model
+provider behind it.
 
 ### Environment
 
@@ -29,10 +39,16 @@ same chat:
 | ------------------------- | -------- | ----------------------------------------------------------------- |
 | `TELEGRAM_BOT_TOKEN`      | yes      | Token from [@BotFather](https://t.me/BotFather)                   |
 | `TELEGRAM_WEBHOOK_SECRET` | yes      | 1–256 chars of `A-Z a-z 0-9 _ -`; sent by Telegram on every call  |
+| `AI_GATEWAY_API_KEY`      | yes      | AI Gateway API key, from the [Vercel dashboard](https://vercel.com/d?to=%2F%5Bteam%5D%2F~%2Fai-gateway%2Fapi-keys) |
+| `AI_MODEL`                | no       | Gateway model slug, default `google/gemini-2.5-flash-lite`        |
 | `TELEGRAM_API_BASE_URL`   | no       | Defaults to `https://api.telegram.org`                            |
 
 `.env` is loaded automatically. Existing process environment variables win over
 the file.
+
+The default model is one of the cheapest in the Gateway catalog (about $0.10
+per million input tokens and $0.40 per million output tokens); pick another
+`provider/model` slug from https://ai-gateway.vercel.sh/v1/models to change it.
 
 ### Register the webhook
 
@@ -50,7 +66,7 @@ pnpm telegram:webhook delete
 update arrives with the matching header. The bot only accepts updates carrying
 that header (constant-time comparison) and answers `401` otherwise.
 
-Send the bot any message on Telegram and it replies with the same content.
+Send the bot any message on Telegram and it answers with a generated reply.
 
 ## API
 
@@ -65,12 +81,12 @@ Send the bot any message on Telegram and it replies with the same content.
 | DELETE | `/api/conversations/:id` | Delete a conversation             |
 | GET    | `/api/conversations/:id/messages` | List messages            |
 | POST   | `/api/conversations/:id/messages` | Append a message         |
-| POST   | `/telegram/webhook`      | Telegram webhook (echo bot)       |
+| POST   | `/telegram/webhook`      | Telegram webhook (AI replies)     |
 
 ## Tests
 
 ```bash
 pnpm test:api       # route regression suite (in-process, no server)
-pnpm test:telegram  # webhook unit tests with a fake Bot API
+pnpm test:telegram  # webhook unit tests with a fake Bot API and fake model
 pnpm typecheck
 ```
