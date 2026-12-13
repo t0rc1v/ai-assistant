@@ -66,14 +66,15 @@ https://ai-gateway.vercel.sh/v1/models works.
 
 Run `npx hono --help` first, and use the CLI instead of a dev server.
 The app is not at the default path, so pass `src/app.ts` to every command, and
-mark the AI SDK packages external: the CLI bundles the app for Node as ESM, and
-`@vercel/oidc` (a CommonJS dependency of `@ai-sdk/gateway`) calls `require` for
-Node built-ins, which fails inside that bundle. `pnpm test:api` already passes
-the flags:
+mark the AI SDK packages and the Trigger.dev SDK external: the CLI bundles the
+app for Node as ESM, and `@vercel/oidc` (a CommonJS dependency of
+`@ai-sdk/gateway`) plus the Trigger.dev SDK's CommonJS dependencies call
+`require` for Node built-ins, which fails inside that bundle. `pnpm test:api`
+already passes the flags:
 
 ```
-npx hono routes src/app.ts -e ai -e @ai-sdk/gateway
-npx hono batch test/api-regression.jsonl src/app.ts -e ai -e @ai-sdk/gateway
+npx hono routes src/app.ts -e ai -e @ai-sdk/gateway -e @trigger.dev/sdk
+npx hono batch test/api-regression.jsonl src/app.ts -e ai -e @ai-sdk/gateway -e @trigger.dev/sdk
 ```
 
 ## Docs
