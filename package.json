@@ -13,6 +13,8 @@
   },
   "dependencies": {
     "@hono/node-server": "^2.1.4",
+    "@neon/config": "^1.14.20",
+    "@neon/env": "^2.1.23",
     "hono": "^5.0.0"
   },
   "devDependencies": {
