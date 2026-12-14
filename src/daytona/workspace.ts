@@ -131,11 +131,19 @@ const shellQuote = (value: string): string => `'${value.replace(/'/g, "'\\''")}'
 const clampInteger = (value: number, min: number, max: number): number =>
   Math.min(max, Math.max(min, Math.trunc(value)))
 
-/** The Telegram chat id a channel session id (`telegram:<chatId>`) belongs to. */
-export const sandboxChatId = (sessionOrChatId: string): string =>
-  sessionOrChatId.startsWith('telegram:')
-    ? sessionOrChatId.slice('telegram:'.length)
-    : sessionOrChatId
+/**
+ * The stable sandbox owner id in a Trigger.dev session id. Linked Telegram
+ * sessions are `telegram:<clerkUserId>`; the legacy `telegram:<chatId>` form
+ * remains supported during cutover, and `clerk:<userId>` is accepted too.
+ */
+export const sandboxChatId = (sessionOrChatId: string): string => {
+  for (const prefix of ['clerk:', 'telegram:']) {
+    if (sessionOrChatId.startsWith(prefix)) {
+      return sessionOrChatId.slice(prefix.length)
+    }
+  }
+  return sessionOrChatId
+}
 
 const textExtractionScript = (absolutePath: string): string => {
   const encodedPath = Buffer.from(absolutePath, 'utf8').toString('base64')

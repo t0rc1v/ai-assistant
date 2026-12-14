@@ -64,7 +64,7 @@ const manifestText = (message: TelegramMessage): string => {
  * an attachment manifest when there is none) plus a file part for every
  * attachment Telegram lets the bot download. The file part's synthetic URL is
  * resolved by the channel's `download` hook, which also stages the bytes in
- * the chat's sandbox workspace.
+ * the Clerk-scoped sandbox workspace.
  */
 export const toInboundChannelMessage = (
   event: TelegramWebhookEvent
@@ -72,6 +72,10 @@ export const toInboundChannelMessage = (
   const message = getIncomingMessage(event)
   if (message === null || !hasAnswerableContent(message)) return ''
 
+  // Files are staged under the Clerk user once the message came through the
+  // linked-user ingress. The fallback keeps the direct delivery path usable
+  // while Hono is being deployed ahead of the Telegram webhook switch.
+  const sandboxScope = event.clerkUserId || String(message.chat.id)
   const text = manifestText(message)
   const parts: UIMessage['parts'] = []
   if (text.length > 0) parts.push({ type: 'text', text })
@@ -92,7 +96,7 @@ export const toInboundChannelMessage = (
         fileId: attachment.fileId,
         fileName: attachment.fileName,
         mimeType: attachment.mimeType,
-        chatId: message.chat.id,
+        chatId: sandboxScope,
       }),
     })
   }

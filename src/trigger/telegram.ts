@@ -29,17 +29,25 @@ import {
 import type { TelegramMessage, TelegramWebhookEvent } from '../telegram/types.js'
 import { getIncomingMessage } from '../telegram/update.js'
 
-/** The endpoint registered with the Bot API; its URL is what Telegram POSTs to. */
+/** The hosted endpoint Hono forwards linked private-chat updates to. */
 export const TELEGRAM_ENDPOINT_ID = 'telegram'
 
 /** The chat-surface connector the agent lists in `channels`. */
 export const TELEGRAM_CHANNEL_ID = 'telegram-chat'
 
 /**
- * The durable session (and so transcript) key: one conversation per Telegram
- * chat. Private chats key on the user id, groups and channels on their chat id.
+ * The durable session (and so transcript and sandbox) key: one conversation per
+ * linked Clerk user. The fallback to the Telegram chat id keeps direct
+ * deliveries working while the worker is deployed before Telegram is switched
+ * to the Hono ingress; `TELEGRAM_REQUIRE_CLERK_ID=false` is only for that
+ * cutover window.
  */
-export const TELEGRAM_SESSION_KEY = 'telegram:{event.message.chat.id}'
+export const TELEGRAM_SESSION_KEY =
+  'telegram:{event.clerkUserId || event.message.chat.id}'
+
+const requireClerkId = process.env.TELEGRAM_REQUIRE_CLERK_ID !== 'false'
+
+const linkedUserFilter = requireClerkId ? ['event.clerkUserId != null'] : []
 
 const ATTACHMENT_FIELDS = [
   'document',
@@ -56,7 +64,11 @@ const hasText = ['event.message.text != null', 'event.message.caption != null']
 const hasAttachment = ATTACHMENT_FIELDS.map((field) => `event.message.${field} != null`)
 
 /** Updates that carry something the model can answer: text, a caption, or a file. */
-export const TEXT_UPDATE_FILTER = [...hasText, ...hasAttachment].join(' || ')
+export const TEXT_UPDATE_FILTER = [
+  ...linkedUserFilter,
+  "event.message.chat.type == 'private'",
+  `(${[...hasText, ...hasAttachment].join(' || ')})`,
+].join(' && ')
 
 /**
  * The complement: a private-chat message with no text and no downloadable
@@ -65,17 +77,18 @@ export const TEXT_UPDATE_FILTER = [...hasText, ...hasAttachment].join(' || ')
  * messages (joins, pins) that carry no text, and those must stay silent.
  */
 export const NO_TEXT_UPDATE_FILTER = [
-  "event.message.chat.id != null && event.message.chat.type == 'private'",
+  ...linkedUserFilter,
+  "event.message.chat.type == 'private'",
   'event.message.text == null',
   'event.message.caption == null',
   ...ATTACHMENT_FIELDS.map((field) => `event.message.${field} == null`),
 ].join(' && ')
 
 /**
- * Telegram's webhook, hosted by Trigger.dev.
+ * The Trigger.dev webhook endpoint behind the Hono Telegram ingress.
  *
- * Telegram authenticates every delivery with the secret token it was registered
- * with, sent as `X-Telegram-Bot-Api-Secret-Token`; the endpoint compares it with
+ * Hono authenticates every forwarded delivery with the endpoint's signing
+ * secret in `X-Telegram-Bot-Api-Secret-Token`; the endpoint compares it with
  * the signing secret set on the endpoint, so a request without the right token
  * never reaches a subscriber. `update_id` is Telegram's own event id, which makes
  * its redeliveries deduplicate instead of running twice.
@@ -92,9 +105,10 @@ export const telegramEndpoint = webhooks.endpoint.define({
     },
     {
       setupPrompt: [
-        "Telegram registers webhooks through the Bot API, not a dashboard: call setWebhook with this endpoint's Webhook URL.",
-        'Run `pnpm telegram:webhook set <webhook url>` with TELEGRAM_BOT_TOKEN and TRIGGER_TELEGRAM_WEBHOOK_SECRET in the environment.',
-        "The endpoint's signing secret is stored as TRIGGER_TELEGRAM_WEBHOOK_SECRET: Telegram sends it back in the X-Telegram-Bot-Api-Secret-Token header on every delivery, so the two must be the same value.",
+        'Telegram registers webhooks through the Bot API, not a dashboard: call setWebhook with the Hono app URL ending in /telegram/webhook, not this endpoint URL.',
+        'Run `pnpm telegram:webhook set <hono webhook url>` with TELEGRAM_BOT_TOKEN and TELEGRAM_WEBHOOK_SECRET in the environment.',
+        'The Hono route verifies that header, rejects groups and unlinked senders, and forwards linked private updates here with the Clerk user id attached.',
+        "Hono authenticates to this endpoint with the endpoint's signing secret; keep it equal to Hono's TRIGGER_TELEGRAM_WEBHOOK_SECRET and set the endpoint URL as Hono's TRIGGER_TELEGRAM_WEBHOOK_URL.",
         'Telegram only delivers to HTTPS URLs on port 443, 80, 88 or 8443.',
       ].join(' '),
     }
@@ -150,9 +164,9 @@ export const createTelegramChatChannel = (
     /**
      * Files the user uploads arrive as synthetic Telegram file URLs on the
      * message's file parts. Fetch them with the bot token and stage them in
-     * the chat's sandbox workspace so the agent's tools can work on them.
+     * the Clerk-scoped sandbox workspace so the agent's tools can work on them.
      */
-    download: async (url, ctx) => {
+    download: async (url) => {
       const reference = parseTelegramFileUrl(url)
       if (reference === null) return null
 
@@ -183,10 +197,10 @@ export const createTelegramChatChannel = (
       const filename = sanitizeFilename(
         reference.fileName ?? file.file_path.split('/').pop() ?? 'file'
       )
-      const chatId =
-        ctx.handle?.chatId !== undefined
-          ? String(ctx.handle.chatId)
-          : reference.chatId
+      // The synthetic file URL carries the Clerk-scoped workspace id, not the
+      // Telegram chat id. Never fall back to the session handle: that would
+      // stage the upload in a different (or legacy shared) sandbox.
+      const chatId = reference.chatId
 
       if (chatId !== undefined) {
         try {
@@ -204,8 +218,12 @@ export const createTelegramChatChannel = (
       return { data, mediaType }
     },
     send: async (message, ctx) => {
-      const target =
-        ctx.handle ?? (ctx.event ? toReplyTarget(messageOf(ctx.event)) : null)
+      // Prefer the current delivery's chat. A session is scoped to a Clerk
+      // user, which can have more than one linked Telegram chat; a stale bound
+      // handle must not route a reply into a different chat.
+      const target = ctx.event
+        ? toReplyTarget(messageOf(ctx.event))
+        : ctx.handle ?? null
       if (target === null) {
         throw new Error('No Telegram chat to reply into')
       }

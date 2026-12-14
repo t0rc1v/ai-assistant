@@ -9,6 +9,7 @@
     "typecheck": "tsc --noEmit",
     "test:api": "hono batch test/api-regression.jsonl src/app.ts",
     "test:telegram": "tsx --test --test-isolation=none test/telegram.test.ts",
+    "test:telegram-link": "tsx --test --test-isolation=none test/telegram-link.test.ts",
     "test:daytona": "tsx --test --test-isolation=none test/daytona.test.ts",
     "test:firecrawl": "tsx --test --test-isolation=none test/firecrawl.test.ts",
     "db:generate": "drizzle-kit generate",

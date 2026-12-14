@@ -59,12 +59,23 @@ export const DEFAULT_AI_MODEL = 'openai/gpt-5.4-nano'
 export const getTelegramBotToken = (): string => requireEnv('TELEGRAM_BOT_TOKEN')
 
 /**
- * The Trigger.dev `telegram` endpoint's signing secret. It is registered with
- * Telegram as `secret_token` and comes back as the
- * `X-Telegram-Bot-Api-Secret-Token` header, which the endpoint verifies.
+ * The secret Telegram sends as `X-Telegram-Bot-Api-Secret-Token` to the Hono
+ * webhook route. It is registered with `setWebhook` as `secret_token`.
  */
 export const getTelegramWebhookSecret = (): string =>
+  requireEnv('TELEGRAM_WEBHOOK_SECRET')
+
+/**
+ * The Trigger.dev `telegram` endpoint's signing secret. The Hono route sends
+ * it as `X-Telegram-Bot-Api-Secret-Token` when it forwards a linked user's
+ * private-chat update to the endpoint.
+ */
+export const getTriggerTelegramWebhookSecret = (): string =>
   requireEnv('TRIGGER_TELEGRAM_WEBHOOK_SECRET')
+
+/** The hosted Trigger.dev `telegram` endpoint that the Hono route forwards to. */
+export const getTriggerTelegramWebhookUrl = (): string =>
+  requireEnv('TRIGGER_TELEGRAM_WEBHOOK_URL')
 
 export const getTelegramApiBaseUrl = (): string =>
   (readEnv('TELEGRAM_API_BASE_URL') ?? 'https://api.telegram.org').replace(/\/+$/, '')
@@ -80,6 +91,21 @@ export const getTelegramConfig = (): TelegramConfig => ({
 export const getTelegramApiConfig = (): Pick<TelegramConfig, 'token' | 'apiBaseUrl'> => ({
   token: getTelegramBotToken(),
   apiBaseUrl: getTelegramApiBaseUrl(),
+})
+
+export type ClerkOAuthConfig = {
+  issuerUrl: string
+  clientId: string
+}
+
+/**
+ * Public OAuth app used for Clerk's Device Authorization Grant. The issuer is
+ * the instance's Frontend API URL (for example
+ * `https://your-app.clerk.accounts.dev`), where the OAuth endpoints live.
+ */
+export const getClerkOAuthConfig = (): ClerkOAuthConfig => ({
+  issuerUrl: requireEnv('CLERK_FRONTEND_API_URL').replace(/\/+$/, ''),
+  clientId: requireEnv('CLERK_OAUTH_CLIENT_ID'),
 })
 
 export const getAiGatewayApiKey = (): string => requireEnv('AI_GATEWAY_API_KEY')

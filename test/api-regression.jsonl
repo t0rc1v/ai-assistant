@@ -20,4 +20,4 @@
 {"method":"PUT","path":"/api/health","expect":{"status":405,"body":{"error":"Method Not Allowed"}}}
 {"path":"/marco","expect":{"status":404,"body":{"error":"Not Found"}}}
 {"path":"/api/test/ai","expect":{"status":404,"body":{"error":"Not Found"}}}
-{"method":"POST","path":"/telegram/webhook","body":{},"expect":{"status":404,"body":{"error":"Not Found"}}}
+{"method":"POST","path":"/telegram/webhook","body":{},"expect":{"status":401,"body":{"error":"Unauthorized"}}}

@@ -41,9 +41,15 @@ block at the end of this file; load one before changing task code.
 
 ## Telegram AI bot
 
-The bot is a Trigger.dev `chat.agent` reached through a Trigger.dev hosted
-webhook; the Hono app has no Telegram route any more (`POST /telegram/webhook`
-is gone).
+The bot is a Trigger.dev `chat.agent` behind a Hono ingress at
+`POST /telegram/webhook` and a Trigger.dev hosted webhook. Hono verifies
+Telegram's secret (`TELEGRAM_WEBHOOK_SECRET`), accepts private chats only, and
+looks up `message.from.id` in `channel_identifiers` (`src/schema.ts`).
+Linked senders are forwarded to the Trigger.dev `telegram` endpoint with
+`clerkUserId` attached; unlinked senders get a Clerk device-authorization link
+and short code instead, and the `telegram-link-account` task polls Clerk until
+approval and saves the Telegram user -> Clerk user row. Group messages and
+unlinked senders never start the agent.
 
 - `src/trigger/telegram.ts` declares the `telegram` webhook endpoint
   (`webhooks.custom` with a `shared-secret` header check on
@@ -54,18 +60,36 @@ is gone).
   document, photo, audio, voice, video, video_note and animation), and a
   `webhook()` task that answers a private chat's messages with no text and no
   file (`NO_TEXT_UPDATE_FILTER`, which leaves groups alone so service messages
-  stay silent). One endpoint means Telegram needs one URL. The webhook registers
-  `allowed_updates: ["message"]`, which already covers files.
+  stay silent). Both filters require a private chat and, by default,
+  `event.clerkUserId != null`; `TELEGRAM_REQUIRE_CLERK_ID=false` is only for
+  the cutover deploy that runs before Telegram points at Hono. One endpoint
+  means Telegram needs one URL, and that URL is now Hono's `/telegram/webhook`.
+  The webhook registers `allowed_updates: ["message"]`, which already covers
+  files.
+- `src/routes/telegram.ts` is the Hono ingress. `defaultForward` posts to
+  `TRIGGER_TELEGRAM_WEBHOOK_URL` with `TRIGGER_TELEGRAM_WEBHOOK_SECRET` as the
+  endpoint's shared-secret header. Unlinked senders start a Clerk public-client
+  device authorization (`src/clerk/device-auth.ts`, issuer
+  `CLERK_FRONTEND_API_URL`, client id `CLERK_OAUTH_CLIENT_ID`), trigger
+  `telegram-link-account` via `tasks.trigger`, and receive a connect reply.
+- `src/trigger/telegram-link.ts` waits for approval with durable `wait.for`,
+  resolves the Clerk user via `/oauth/userinfo`, and upserts
+  `channel_identifiers` via `src/channel-identifiers.ts`; `runTelegramLink`
+  in `src/telegram/link-flow.ts` holds the testable polling flow.
 - Inbound files become `UIMessage` parts on the channel turn
   (`src/telegram/inbound.ts`, `src/telegram/files.ts`). Their synthetic
   `https://telegram-files.invalid/...` URLs are resolved by the channel's
   `download` hook via `getFile` + the Bot API file URL; the hook also stages the
-  bytes in the chat's Daytona workspace under `uploads/` (20 MB download limit).
+  bytes in the Clerk-scoped Daytona workspace under `uploads/` (20 MB download
+  limit). The synthetic URL carries the Clerk user id (or the legacy chat id
+  during cutover), not the session's bound chat handle.
   Natively readable images/PDF/audio/video/text reach the model as file parts;
   `src/telegram/attachments.ts` extracts office-document text in the sandbox
   before the model call.
-- `src/trigger/telegram-agent.ts` is the agent (`telegram-bot`). Each Telegram
-  chat maps to one durable session through `telegram:{event.message.chat.id}`,
+- `src/trigger/telegram-agent.ts` is the agent (`telegram-bot`). Each linked
+  Clerk user maps to one durable session through
+  `telegram:{event.clerkUserId || event.message.chat.id}` (the fallback is only
+  for the cutover window),
   and the conversation lives in the transcript storage: `storage` is set to
   `defaultStorage`, the platform's per-`chatId` snapshot, so memory survives run
   boundaries without a database and without history in the webhook payload.
@@ -79,12 +103,14 @@ is gone).
   `sendMessage` and each queued file with multipart `sendDocument` (50 MB upload
   limit). Tool output is `{ ok, message, attachments }`; `planTelegramOutbound`
   maps `ChannelReply` to `{ text, files }`. Bot tokens never go into error
-  messages. `TELEGRAM_BOT_TOKEN`, `AI_GATEWAY_API_KEY`, `FIRECRAWL_API_KEY` and
+  messages. `TELEGRAM_BOT_TOKEN`, `DATABASE_URL`, `CLERK_FRONTEND_API_URL`,
+  `CLERK_OAUTH_CLIENT_ID`, `AI_GATEWAY_API_KEY`, `FIRECRAWL_API_KEY` and
   `DAYTONA_API_KEY` therefore have to exist in the Trigger.dev environment —
   `npx trigger.dev@latest dev` reads `.env`, deployed environments need them on
-  the Environment Variables page. The endpoint's signing secret lives under
-  `TRIGGER_TELEGRAM_WEBHOOK_SECRET`. `src/config.ts` still loads `.env` (existing
-  environment variables win) and validates each variable lazily.
+  the Environment Variables page. The endpoint's signing secret is set in
+  Trigger.dev and matches Railway's `TRIGGER_TELEGRAM_WEBHOOK_SECRET`.
+  `src/config.ts` still loads `.env` (existing environment variables win) and
+  validates each variable lazily.
 - Live web lookups come from the Firecrawl SDK (`src/firecrawl/client.ts`, direct
   dependency `firecrawl`). `src/tools/firecrawl.ts` exposes `web_search`
   (Firecrawl search over `sources: ['web', 'alexandria']`, returning compact web
@@ -100,10 +126,11 @@ is gone).
   live/local/structured questions without the customer naming a service; keep
   those instructions and the tool descriptions aligned when changing tools.
 - Daytona sandboxes live in `src/daytona/workspace.ts` (`daytonaWorkspace`,
-  `DaytonaWorkspaces`) and are created lazily per Telegram chat (v0 SDK namespace
+  `DaytonaWorkspaces`) and are created lazily per linked Clerk user (v0 SDK namespace
   because the configured `DAYTONA_API_KEY` authenticates against the v0 API;
   v2 returns 401). Sandboxes carry the labels `ai-assistant-telegram=1` and
-  `telegram-chat-id=<chatId>`, auto-stop after 15 minutes idle, archive after
+  `telegram-chat-id=<clerkUserId>` (the session id's `telegram:` prefix is stripped
+  by `sandboxChatId`), auto-stop after 15 minutes idle, archive after
   3 hours stopped, and auto-delete after 24 hours stopped. The workspace is
   `/home/daytona/workspace` with `uploads/` and `outputs/`; `#getSandbox`
   refreshes/restarts a stopped sandbox before each operation. Python runs from
@@ -123,9 +150,9 @@ is gone).
 `openai/gpt-5.4-nano`); any `provider/model` from
 https://ai-gateway.vercel.sh/v1/models works.
 
-- `npm run telegram:webhook set <trigger-endpoint-url>` registers the endpoint's
-  Webhook URL with `setWebhook` (passing `TRIGGER_TELEGRAM_WEBHOOK_SECRET` as
-  `secret_token`); `info`, `delete` and `me` are also available.
+- `npm run telegram:webhook set <hono-webhook-url>` registers the Hono URL with
+  `setWebhook` (passing `TELEGRAM_WEBHOOK_SECRET` as `secret_token`); `info`,
+  `delete` and `me` are also available.
 - `npm run test:telegram` runs `test/telegram.test.ts`: message mapping, session
   keys/filters, inbound file parts, the download hook, reply planning and the
   channel egress (including `sendDocument` multipart uploads), with a fake Bot
@@ -136,14 +163,16 @@ https://ai-gateway.vercel.sh/v1/models works.
 - `pnpm test:firecrawl` runs `test/firecrawl.test.ts`: lookup-tool input/output
   shaping, truncation, error sanitization, and the agent instructions, with a
   fake Firecrawl client and no network, API key or credits.
-- `npm run test:api` covers the Hono app, including that `/telegram/webhook` is
-  no longer served.
+- `pnpm test:telegram-link` runs `test/telegram-link.test.ts`: Hono ingress
+  verification, linking decisions, device-flow polling, and the connect reply.
+- `npm run test:api` covers the Hono app, including that `/telegram/webhook`
+  rejects a request without Telegram's secret.
 
 ## Railway deployment
 
 Railway's service environment holds the production values; `.env` is a
 development file. Its `TRIGGER_SECRET_KEY` is a dev key (`tr_dev_...`) and must
-never reach Railway.
+never overwrite Railway's production Trigger-only key.
 
 - Whenever environment variables are synced to Railway — the `use-railway`
   skill's env sync, `mcp__railway__set_variables`, or

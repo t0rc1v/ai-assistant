@@ -1,18 +1,18 @@
 /**
  * Manage the Telegram webhook for this bot.
  *
- *   pnpm telegram:webhook set <trigger.dev webhook url>
+ *   pnpm telegram:webhook set <hono webhook url>
  *   pnpm telegram:webhook info
  *   pnpm telegram:webhook delete
  *   pnpm telegram:webhook me
  *
- * The URL to register is the `telegram` endpoint's Webhook URL on the Trigger.dev
- * Webhooks page (dashboard → Webhooks → telegram), not this app's own origin:
- * Trigger.dev verifies and stores every update before it reaches the agent.
+ * The URL to register is the Hono app's public URL plus `/telegram/webhook`.
+ * Hono verifies Telegram's secret token, rejects groups and unlinked senders,
+ * and forwards linked private-chat updates to the Trigger.dev `telegram`
+ * endpoint with the sender's Clerk user id attached.
  *
- * Reads TELEGRAM_BOT_TOKEN and, for `set`, TRIGGER_TELEGRAM_WEBHOOK_SECRET
- * (the Trigger.dev endpoint's signing secret) from the environment
- * (`.env` is loaded by src/config.ts).
+ * Reads TELEGRAM_BOT_TOKEN and, for `set`, TELEGRAM_WEBHOOK_SECRET from the
+ * environment (`.env` is loaded by src/config.ts).
  */
 import { parseArgs } from 'node:util'
 import {
@@ -27,9 +27,8 @@ import type { WebhookInfo } from '../telegram/types.js'
 const USAGE = `Usage: pnpm telegram:webhook <command> [options]
 
 Commands:
-  set <url>    Register the webhook URL, sending TRIGGER_TELEGRAM_WEBHOOK_SECRET
+  set <url>    Register the Hono webhook URL, sending TELEGRAM_WEBHOOK_SECRET
                as the X-Telegram-Bot-Api-Secret-Token header on every update.
-               Use the Trigger.dev "telegram" endpoint's Webhook URL
   info         Show the current webhook configuration and last delivery error
   delete       Remove the webhook (the bot falls back to getUpdates)
   me           Show the bot identity for the configured token
@@ -70,7 +69,7 @@ const validateWebhookUrl = (input: string): string => {
 const validateSecret = (secret: string): void => {
   if (!/^[A-Za-z0-9_-]{1,256}$/.test(secret)) {
     throw new Error(
-      'TRIGGER_TELEGRAM_WEBHOOK_SECRET must be 1-256 characters using only A-Z, a-z, 0-9, _ or -'
+      'TELEGRAM_WEBHOOK_SECRET must be 1-256 characters using only A-Z, a-z, 0-9, _ or -'
     )
   }
 }
@@ -157,7 +156,7 @@ const main = async (): Promise<void> => {
       console.log(`  max connections:   ${maxConnections}`)
       console.log(`  drop pending:      ${values['drop-pending']}`)
       console.log(
-        '\nMake sure the same value is stored as the signing secret of the Trigger.dev endpoint.'
+        '\nMake sure the same value is set as TELEGRAM_WEBHOOK_SECRET on the Hono app.'
       )
       console.log('\nSend the bot a message on Telegram to get an AI reply.')
       return

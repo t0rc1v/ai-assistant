@@ -133,6 +133,11 @@ export type TelegramUpdate = {
 export type TelegramWebhookEvent = {
   update_id: number
   message?: TelegramMessage
+  /**
+   * Added by the Hono ingress after it verifies that the private-chat sender
+   * belongs to a linked Clerk user. It is absent on a direct Telegram delivery.
+   */
+  clerkUserId?: string
 }
 
 export type WebhookInfo = {

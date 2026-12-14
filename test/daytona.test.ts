@@ -3,6 +3,7 @@ import test from 'node:test'
 import type { ModelMessage } from 'ai'
 import {
   resolveWorkspacePath,
+  sandboxChatId,
   type DaytonaWorkspace,
 } from '../src/daytona/workspace.js'
 import { prepareAttachmentMessages } from '../src/telegram/attachments.js'
@@ -83,6 +84,12 @@ test('workspace paths cannot escape the per-chat sandbox workspace', () => {
   )
   assert.throws(() => resolveWorkspacePath('../etc/passwd'), /inside the workspace/)
   assert.throws(() => resolveWorkspacePath('/etc/passwd'), /inside the workspace/)
+})
+
+test('sandbox ownership strips the Clerk and legacy Telegram session prefixes', () => {
+  assert.equal(sandboxChatId('clerk:user_abc'), 'user_abc')
+  assert.equal(sandboxChatId('telegram:7'), '7')
+  assert.equal(sandboxChatId('user_abc'), 'user_abc')
 })
 
 test('sandbox_list_files shows workspace files and directories', async () => {

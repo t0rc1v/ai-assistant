@@ -48,6 +48,7 @@ const textUpdate = (
   { chatId = 7, messageId = 42 }: { chatId?: number; messageId?: number } = {}
 ): TelegramWebhookEvent => ({
   update_id: 1000,
+  clerkUserId: 'user_test',
   message: {
     message_id: messageId,
     date: 1_735_689_600,
@@ -59,6 +60,7 @@ const textUpdate = (
 
 const photoUpdate = (caption?: string): TelegramWebhookEvent => ({
   update_id: 1001,
+  clerkUserId: 'user_test',
   message: {
     message_id: 12,
     date: 1_735_689_600,
@@ -87,6 +89,7 @@ const documentUpdate = (
   } = {}
 ): TelegramWebhookEvent => ({
   update_id: 1002,
+  clerkUserId: 'user_test',
   message: {
     message_id: 13,
     date: 1_735_689_600,
@@ -181,24 +184,34 @@ test('truncates an oversized reply by code point without splitting emoji', () =>
   assert.equal(text.slice(0, -1), '😀'.repeat(MAX_MESSAGE_TEXT - 1))
 })
 
-test('declares one endpoint, one chat surface and one session per Telegram chat', () => {
+test('declares one endpoint, one chat surface and one session per linked Clerk user', () => {
   assert.equal(telegramEndpoint.id, TELEGRAM_ENDPOINT_ID)
   assert.equal(telegramChatChannel.endpointId, TELEGRAM_ENDPOINT_ID)
   assert.equal(telegramChatChannel.id, TELEGRAM_CHANNEL_ID)
 
   // The key template is compiled to the endpoint-body namespace at declaration.
-  assert.equal(telegramChatChannel.key, 'telegram:{body.message.chat.id}')
-  assert.equal(TELEGRAM_SESSION_KEY, 'telegram:{event.message.chat.id}')
+  assert.equal(
+    telegramChatChannel.key,
+    'telegram:{body.clerkUserId || body.message.chat.id}'
+  )
+  assert.equal(
+    TELEGRAM_SESSION_KEY,
+    'telegram:{event.clerkUserId || event.message.chat.id}'
+  )
 
   assert.equal(telegramChatChannel.filter, TEXT_UPDATE_FILTER)
   assert.notEqual(NO_TEXT_UPDATE_FILTER, TEXT_UPDATE_FILTER)
 })
 
 test('the webhook filters accept documents and other media messages', () => {
+  assert.match(TEXT_UPDATE_FILTER, /event\.clerkUserId != null/)
+  assert.match(TEXT_UPDATE_FILTER, /event\.message\.chat\.type == 'private'/)
   assert.match(TEXT_UPDATE_FILTER, /event\.message\.document != null/)
   assert.match(TEXT_UPDATE_FILTER, /event\.message\.photo != null/)
   assert.match(TEXT_UPDATE_FILTER, /event\.message\.caption != null/)
   assert.match(TEXT_UPDATE_FILTER, /event\.message\.video != null/)
+  assert.match(NO_TEXT_UPDATE_FILTER, /event\.clerkUserId != null/)
+  assert.match(NO_TEXT_UPDATE_FILTER, /event\.message\.chat\.type == 'private'/)
   assert.match(NO_TEXT_UPDATE_FILTER, /event\.message\.document == null/)
   assert.match(NO_TEXT_UPDATE_FILTER, /event\.message\.photo == null/)
 })
@@ -246,7 +259,7 @@ test('accepts a PDF document upload and exposes a downloadable file part', () =>
     fileId: 'lease-file-id',
     fileName: 'Simple-1-Page-Residential-Lease-Agreement.pdf',
     mimeType: 'application/pdf',
-    chatId: '7',
+    chatId: 'user_test',
   })
 })
 
@@ -339,6 +352,39 @@ test('downloads an uploaded Telegram file and stages it in the sandbox', async (
   assert.deepEqual([...(staged[0]?.data ?? [])], [1, 2, 3, 4])
 })
 
+test('stages an upload under the Clerk-scoped file URL, not the bound chat handle', async () => {
+  const staged: { chatId: string; filename: string }[] = []
+  const api = {
+    getFile: async (fileId: string) => ({
+      file_id: fileId,
+      file_path: 'documents/file_1.pdf',
+      file_size: 4,
+    }),
+    downloadFile: async () => new Uint8Array([1, 2, 3, 4]),
+  } as unknown as TelegramApi
+  const workspace = {
+    stageUpload: async (chatId: string, filename: string) => {
+      staged.push({ chatId, filename })
+      return { path: `uploads/${filename}` }
+    },
+  } as unknown as DaytonaWorkspace
+  const channel = createTelegramChatChannel({ getApi: () => api, workspace })
+
+  await channel.download?.(
+    new URL(
+      buildTelegramFileUrl({
+        fileId: 'lease-file-id',
+        fileName: 'lease.pdf',
+        mimeType: 'application/pdf',
+        chatId: 'user_test',
+      })
+    ),
+    { handle: { chatId: 7, replyToMessageId: 42 } }
+  )
+
+  assert.deepEqual(staged, [{ chatId: 'user_test', filename: 'lease.pdf' }])
+})
+
 test('download ignores URLs that do not belong to Telegram', async () => {
   const channel = createTelegramChatChannel({
     getApi: () => {
@@ -381,6 +427,24 @@ test('posts through the bound chat when a turn has no triggering event', async (
     text: 'A note from the agent.',
     link_preview_options: { is_disabled: true },
   })
+})
+
+test('posts to the current delivery chat instead of a stale bound handle', async (t) => {
+  const calls = stubBotApi(t)
+
+  await telegramChatChannel.send?.(
+    { text: 'Reply in this chat.' },
+    {
+      event: textUpdate('hello from another linked chat'),
+      mode: 'final',
+      final: true,
+      bound: false,
+      handle: { chatId: -100999, replyToMessageId: 1 },
+    }
+  )
+
+  assert.equal(calls[0]?.payload.chat_id, 7)
+  assert.equal(calls[0]?.payload.reply_parameters?.message_id, 42)
 })
 
 test('extracts queued files from tool output and plans the channel reply', () => {
