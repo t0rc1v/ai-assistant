@@ -1,0 +1,20 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1797284777289,
+      "tag": "0000_create_channel_identifiers",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797285382729,
+      "tag": "0001_update_channel_identifiers",
+      "breakpoints": true
+    }
+  ]
+}
