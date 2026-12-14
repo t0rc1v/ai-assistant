@@ -69,7 +69,7 @@ The bot is a durable Trigger.dev `chat.agent` declared in
 | `AI_GATEWAY_API_KEY`               | yes      | AI Gateway API key, from the [Vercel dashboard](https://vercel.com/d?to=%2F%5Bteam%5D%2F~%2Fai-gateway%2Fapi-keys) |
 | `FIRECRAWL_API_KEY`                | yes      | Firecrawl API key for the agent's live lookup tools ([get a key](https://www.firecrawl.dev/app/api-keys)) |
 | `DAYTONA_API_KEY`                  | yes      | Daytona API key for the agent's per-chat sandbox ([get a key](https://app.daytona.com/dashboard/keys)) |
-| `AI_MODEL`                         | no       | Gateway model slug, default `google/gemini-2.5-flash-lite`                                       |
+| `AI_MODEL`                         | no       | Gateway model slug, default `deepseek/deepseek-v4.1-flash-1214`                                  |
 | `TELEGRAM_API_BASE_URL`            | no       | Defaults to `https://api.telegram.org`                                                           |
 | `FIRECRAWL_API_URL`                | no       | Defaults to `https://api.firecrawl.dev`; set only for a custom Firecrawl API deployment          |
 | `TRIGGER_SECRET_KEY`               | no       | Local Trigger.dev CLI key (`tr_dev_...`) for `npx trigger.dev@latest dev`; never deploy it       |

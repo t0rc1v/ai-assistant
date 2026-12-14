@@ -120,7 +120,7 @@ is gone).
   tool failures are logged server-side and return a safe recovery hint.
 
 `AI_MODEL` selects the Gateway model slug (default
-`google/gemini-2.5-flash-lite`); any `provider/model` from
+`deepseek/deepseek-v4.1-flash-1214`); any `provider/model` from
 https://ai-gateway.vercel.sh/v1/models works.
 
 - `npm run telegram:webhook set <trigger-endpoint-url>` registers the endpoint's
