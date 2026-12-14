@@ -91,3 +91,10 @@ export const getAiConfig = (): AiConfig => ({
   apiKey: getAiGatewayApiKey(),
   model: getAiModel(),
 })
+
+/**
+ * Firecrawl credential for live web lookups. Tool discovery and structured
+ * data providers require an API key, so the Telegram agent's lookup tools need
+ * it in the Trigger.dev environment as well as in `.env` for local runs.
+ */
+export const getFirecrawlApiKey = (): string => requireEnv('FIRECRAWL_API_KEY')

@@ -9,6 +9,7 @@
     "typecheck": "tsc --noEmit",
     "test:api": "hono batch test/api-regression.jsonl src/app.ts -e @trigger.dev/sdk",
     "test:telegram": "tsx --test --test-isolation=none test/telegram.test.ts",
+    "test:firecrawl": "tsx --test --test-isolation=none test/firecrawl.test.ts",
     "telegram:webhook": "tsx src/scripts/telegram-webhook.ts"
   },
   "dependencies": {
@@ -18,7 +19,9 @@
     "@neon/env": "^2.1.23",
     "@trigger.dev/sdk": "4.9.7",
     "ai": "^7.1.5",
-    "hono": "^5.0.0"
+    "firecrawl": "^4.59.0",
+    "hono": "^5.0.0",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@hono/cli": "^1.0.0",

@@ -60,12 +60,26 @@ is gone).
   boundaries without a database and without history in the webhook payload.
 - Replies are posted from the worker through the Bot API:
   `src/telegram/api.ts` and `src/telegram/reply.ts` (plain text, quoting the
-  original message). `TELEGRAM_BOT_TOKEN` and `AI_GATEWAY_API_KEY` therefore have
-  to exist in the Trigger.dev environment — `npx trigger.dev@latest dev` reads
-  `.env`, deployed environments need them on the Environment Variables page.
-  The endpoint's signing secret lives under `TRIGGER_TELEGRAM_WEBHOOK_SECRET`.
-  `src/config.ts` still loads `.env` (existing
+  original message). `TELEGRAM_BOT_TOKEN`, `AI_GATEWAY_API_KEY` and
+  `FIRECRAWL_API_KEY` therefore have to exist in the Trigger.dev environment —
+  `npx trigger.dev@latest dev` reads `.env`, deployed environments need them on
+  the Environment Variables page. The endpoint's signing secret lives under
+  `TRIGGER_TELEGRAM_WEBHOOK_SECRET`. `src/config.ts` still loads `.env` (existing
   environment variables win) and validates each variable lazily.
+- Live web lookups come from the Firecrawl SDK (`src/firecrawl/client.ts`, direct
+  dependency `firecrawl`). `src/tools/firecrawl.ts` exposes `web_search`
+  (Firecrawl search over `sources: ['web', 'alexandria']`, returning compact web
+  results plus full structured-data tool contracts), `read_page` (scrape one
+  URL) and `run_data_tool` (execute a discovered provider/capability via
+  `scrape({ alexandria })`). The tools are registered in `telegram-agent.ts` on
+  both `chat.agent({ tools })` and the managed `streamText`, with
+  `stopWhen: stepCountIs(6)`. Tool calls have per-operation timeouts, clip
+  oversized results, catch failures (logging them server-side and returning a
+  safe recovery hint), and never surface Firecrawl/Alexandria names in
+  customer-facing replies. `FIRECRAWL_API_KEY` is required for lookups.
+  The agent's `TELEGRAM_AGENT_INSTRUCTIONS` tell the model to use the tools for
+  live/local/structured questions without the customer naming a service; keep
+  those instructions and the tool descriptions aligned when changing tools.
 
 `AI_MODEL` selects the Gateway model slug (default
 `google/gemini-2.5-flash-lite`); any `provider/model` from
@@ -77,6 +91,9 @@ https://ai-gateway.vercel.sh/v1/models works.
 - `npm run test:telegram` runs `test/telegram.test.ts`: message mapping, session
   keys/filters, reply planning and the channel egress, with a fake Bot API and no
   network, real token or Gateway credits.
+- `pnpm test:firecrawl` runs `test/firecrawl.test.ts`: lookup-tool input/output
+  shaping, truncation, error sanitization, and the agent instructions, with a
+  fake Firecrawl client and no network, API key or credits.
 - `npm run test:api` covers the Hono app, including that `/telegram/webhook` is
   no longer served.
 
