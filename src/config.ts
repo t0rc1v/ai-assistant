@@ -58,12 +58,18 @@ export const DEFAULT_AI_MODEL = 'google/gemini-2.5-flash-lite'
 
 export const getTelegramBotToken = (): string => requireEnv('TELEGRAM_BOT_TOKEN')
 
-export const getTelegramWebhookSecret = (): string => requireEnv('TELEGRAM_WEBHOOK_SECRET')
+/**
+ * The Trigger.dev `telegram` endpoint's signing secret. It is registered with
+ * Telegram as `secret_token` and comes back as the
+ * `X-Telegram-Bot-Api-Secret-Token` header, which the endpoint verifies.
+ */
+export const getTelegramWebhookSecret = (): string =>
+  requireEnv('TRIGGER_TELEGRAM_WEBHOOK_SECRET')
 
 export const getTelegramApiBaseUrl = (): string =>
   (readEnv('TELEGRAM_API_BASE_URL') ?? 'https://api.telegram.org').replace(/\/+$/, '')
 
-/** Everything the webhook route needs to authenticate and reply. */
+/** Everything needed to register the webhook with Telegram and call the Bot API. */
 export const getTelegramConfig = (): TelegramConfig => ({
   token: getTelegramBotToken(),
   webhookSecret: getTelegramWebhookSecret(),

@@ -59,8 +59,8 @@ export const telegramEndpoint = webhooks.endpoint.define({
     {
       setupPrompt: [
         "Telegram registers webhooks through the Bot API, not a dashboard: call setWebhook with this endpoint's Webhook URL.",
-        'Run `pnpm telegram:webhook set <webhook url>` with TELEGRAM_BOT_TOKEN and TELEGRAM_WEBHOOK_SECRET in the environment.',
-        "Store the same TELEGRAM_WEBHOOK_SECRET as this endpoint's signing secret: Telegram sends it back in the X-Telegram-Bot-Api-Secret-Token header on every delivery.",
+        'Run `pnpm telegram:webhook set <webhook url>` with TELEGRAM_BOT_TOKEN and TRIGGER_TELEGRAM_WEBHOOK_SECRET in the environment.',
+        "The endpoint's signing secret is stored as TRIGGER_TELEGRAM_WEBHOOK_SECRET: Telegram sends it back in the X-Telegram-Bot-Api-Secret-Token header on every delivery, so the two must be the same value.",
         'Telegram only delivers to HTTPS URLs on port 443, 80, 88 or 8443.',
       ].join(' '),
     }

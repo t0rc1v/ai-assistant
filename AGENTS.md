@@ -63,8 +63,8 @@ is gone).
   original message). `TELEGRAM_BOT_TOKEN` and `AI_GATEWAY_API_KEY` therefore have
   to exist in the Trigger.dev environment — `npx trigger.dev@latest dev` reads
   `.env`, deployed environments need them on the Environment Variables page.
-  The endpoint's signing secret must be the same value as
-  `TELEGRAM_WEBHOOK_SECRET`. `src/config.ts` still loads `.env` (existing
+  The endpoint's signing secret lives under `TRIGGER_TELEGRAM_WEBHOOK_SECRET`.
+  `src/config.ts` still loads `.env` (existing
   environment variables win) and validates each variable lazily.
 
 `AI_MODEL` selects the Gateway model slug (default
@@ -72,7 +72,7 @@ is gone).
 https://ai-gateway.vercel.sh/v1/models works.
 
 - `npm run telegram:webhook set <trigger-endpoint-url>` registers the endpoint's
-  Webhook URL with `setWebhook` (passing `TELEGRAM_WEBHOOK_SECRET` as
+  Webhook URL with `setWebhook` (passing `TRIGGER_TELEGRAM_WEBHOOK_SECRET` as
   `secret_token`); `info`, `delete` and `me` are also available.
 - `npm run test:telegram` runs `test/telegram.test.ts`: message mapping, session
   keys/filters, reply planning and the channel egress, with a fake Bot API and no
