@@ -98,3 +98,10 @@ export const getAiConfig = (): AiConfig => ({
  * it in the Trigger.dev environment as well as in `.env` for local runs.
  */
 export const getFirecrawlApiKey = (): string => requireEnv('FIRECRAWL_API_KEY')
+
+/**
+ * Daytona credential for the agent's isolated document/code sandboxes. The
+ * Telegram worker reads it per use, so a missing key fails the sandbox tool
+ * with a clear message instead of stopping the worker from booting.
+ */
+export const getDaytonaApiKey = (): string => requireEnv('DAYTONA_API_KEY')

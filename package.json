@@ -9,6 +9,7 @@
     "typecheck": "tsc --noEmit",
     "test:api": "hono batch test/api-regression.jsonl src/app.ts -e @trigger.dev/sdk",
     "test:telegram": "tsx --test --test-isolation=none test/telegram.test.ts",
+    "test:daytona": "tsx --test --test-isolation=none test/daytona.test.ts",
     "test:firecrawl": "tsx --test --test-isolation=none test/firecrawl.test.ts",
     "daytona:hello": "tsx src/scripts/daytona-hello.ts",
     "telegram:webhook": "tsx src/scripts/telegram-webhook.ts"

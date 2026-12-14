@@ -48,20 +48,39 @@ is gone).
 - `src/trigger/telegram.ts` declares the `telegram` webhook endpoint
   (`webhooks.custom` with a `shared-secret` header check on
   `X-Telegram-Bot-Api-Secret-Token`, deduplicated on `update_id`), plus its two
-  subscribers: a `chat.channels.custom` connector that turns each message into a
-  turn of the agent (`TEXT_UPDATE_FILTER`), and a `webhook()` task that answers
-  a private chat's messages with no text to answer (`NO_TEXT_UPDATE_FILTER`,
-  which leaves groups alone so service messages stay silent). One endpoint means
-  Telegram needs one URL.
+  subscribers: a `chat.channels.custom` connector (`createTelegramChatChannel`,
+  exported as `telegramChatChannel`) that turns each message into a turn of the
+  agent (`TEXT_UPDATE_FILTER`, which accepts text, captions and file messages:
+  document, photo, audio, voice, video, video_note and animation), and a
+  `webhook()` task that answers a private chat's messages with no text and no
+  file (`NO_TEXT_UPDATE_FILTER`, which leaves groups alone so service messages
+  stay silent). One endpoint means Telegram needs one URL. The webhook registers
+  `allowed_updates: ["message"]`, which already covers files.
+- Inbound files become `UIMessage` parts on the channel turn
+  (`src/telegram/inbound.ts`, `src/telegram/files.ts`). Their synthetic
+  `https://telegram-files.invalid/...` URLs are resolved by the channel's
+  `download` hook via `getFile` + the Bot API file URL; the hook also stages the
+  bytes in the chat's Daytona workspace under `uploads/` (20 MB download limit).
+  Natively readable images/PDF/audio/video/text reach the model as file parts;
+  `src/telegram/attachments.ts` extracts office-document text in the sandbox
+  before the model call.
 - `src/trigger/telegram-agent.ts` is the agent (`telegram-bot`). Each Telegram
   chat maps to one durable session through `telegram:{event.message.chat.id}`,
   and the conversation lives in the transcript storage: `storage` is set to
   `defaultStorage`, the platform's per-`chatId` snapshot, so memory survives run
   boundaries without a database and without history in the webhook payload.
+  Its `tools` is a per-turn function spreading `firecrawlTools` and
+  `createDaytonaTools({ chatId })`; `run` preprocesses attachments and passes the
+  resolved tool set to the managed `streamText` with `stepCountIs(12)`.
 - Replies are posted from the worker through the Bot API:
   `src/telegram/api.ts` and `src/telegram/reply.ts` (plain text, quoting the
-  original message). `TELEGRAM_BOT_TOKEN`, `AI_GATEWAY_API_KEY` and
-  `FIRECRAWL_API_KEY` therefore have to exist in the Trigger.dev environment —
+  original message). `src/telegram/outbound.ts` extracts files from
+  `sandbox_send_file` tool outputs; `send` uploads the reply text with
+  `sendMessage` and each queued file with multipart `sendDocument` (50 MB upload
+  limit). Tool output is `{ ok, message, attachments }`; `planTelegramOutbound`
+  maps `ChannelReply` to `{ text, files }`. Bot tokens never go into error
+  messages. `TELEGRAM_BOT_TOKEN`, `AI_GATEWAY_API_KEY`, `FIRECRAWL_API_KEY` and
+  `DAYTONA_API_KEY` therefore have to exist in the Trigger.dev environment —
   `npx trigger.dev@latest dev` reads `.env`, deployed environments need them on
   the Environment Variables page. The endpoint's signing secret lives under
   `TRIGGER_TELEGRAM_WEBHOOK_SECRET`. `src/config.ts` still loads `.env` (existing
@@ -73,13 +92,32 @@ is gone).
   URL) and `run_data_tool` (execute a discovered provider/capability via
   `scrape({ alexandria })`). The tools are registered in `telegram-agent.ts` on
   both `chat.agent({ tools })` and the managed `streamText`, with
-  `stopWhen: stepCountIs(6)`. Tool calls have per-operation timeouts, clip
+  `stopWhen: stepCountIs(12)`. Tool calls have per-operation timeouts, clip
   oversized results, catch failures (logging them server-side and returning a
   safe recovery hint), and never surface Firecrawl/Alexandria names in
   customer-facing replies. `FIRECRAWL_API_KEY` is required for lookups.
   The agent's `TELEGRAM_AGENT_INSTRUCTIONS` tell the model to use the tools for
   live/local/structured questions without the customer naming a service; keep
   those instructions and the tool descriptions aligned when changing tools.
+- Daytona sandboxes live in `src/daytona/workspace.ts` (`daytonaWorkspace`,
+  `DaytonaWorkspaces`) and are created lazily per Telegram chat (v0 SDK namespace
+  because the configured `DAYTONA_API_KEY` authenticates against the v0 API;
+  v2 returns 401). Sandboxes carry the labels `ai-assistant-telegram=1` and
+  `telegram-chat-id=<chatId>`, auto-stop after 15 minutes idle, archive after
+  3 hours stopped, and auto-delete after 24 hours stopped. The workspace is
+  `/home/daytona/workspace` with `uploads/` and `outputs/`; `#getSandbox`
+  refreshes/restarts a stopped sandbox before each operation. Python runs from
+  the workspace through a base64 shell command so relative paths work; the
+  first Python call waits for a background prewarm of pymupdf/reportlab/
+  python-docx/openpyxl/python-pptx. `sandbox_send_file` stat-checks the file and
+  emits attachment metadata containing the sandbox id and absolute path; the
+  channel send downloads those bytes with `downloadArtifact` before uploading.
+- `src/tools/daytona.ts` exposes `sandbox_list_files`, `sandbox_read_file`,
+  `sandbox_write_file`, `sandbox_run`, `sandbox_send_file`, and optional desktop
+  tools `computer_start`, `computer_screenshot` (returns a JPEG tool content
+  part via `toModelOutput`) and `computer_action` (click/double_click/move/drag/
+  scroll/type/press/hotkey). All sandbox paths are confined to the workspace;
+  tool failures are logged server-side and return a safe recovery hint.
 
 `AI_MODEL` selects the Gateway model slug (default
 `google/gemini-2.5-flash-lite`); any `provider/model` from
@@ -89,8 +127,12 @@ https://ai-gateway.vercel.sh/v1/models works.
   Webhook URL with `setWebhook` (passing `TRIGGER_TELEGRAM_WEBHOOK_SECRET` as
   `secret_token`); `info`, `delete` and `me` are also available.
 - `npm run test:telegram` runs `test/telegram.test.ts`: message mapping, session
-  keys/filters, reply planning and the channel egress, with a fake Bot API and no
-  network, real token or Gateway credits.
+  keys/filters, inbound file parts, the download hook, reply planning and the
+  channel egress (including `sendDocument` multipart uploads), with a fake Bot
+  API and no network, real token or Gateway credits.
+- `pnpm test:daytona` runs `test/daytona.test.ts`: workspace path confinement,
+  the sandbox tools, queued file delivery, computer-use output shaping, and
+  attachment text extraction, with a fake workspace and no network.
 - `pnpm test:firecrawl` runs `test/firecrawl.test.ts`: lookup-tool input/output
   shaping, truncation, error sanitization, and the agent instructions, with a
   fake Firecrawl client and no network, API key or credits.

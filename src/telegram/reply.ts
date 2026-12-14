@@ -6,7 +6,7 @@ export const MAX_MESSAGE_TEXT = 4096
 
 /** Sent when a message carries no text the assistant can answer. */
 export const NO_TEXT_REPLY =
-  'I can only answer text messages for now — send me some text and I will reply.'
+  'I can work with text messages, photos, and documents — send me a message or a file and I will help.'
 
 /** Sent instead of an answer when a turn fails, so the chat is never left without a reply. */
 export const FALLBACK_REPLY =
@@ -41,6 +41,19 @@ export const toReplyTarget = (message: TelegramMessage): ReplyTarget => ({
   replyToMessageId: message.message_id,
 })
 
+/** Quote a message when the target names one; bound turns have no message to quote. */
+export const replyParametersFor = (target: ReplyTarget): {
+  reply_parameters?: { message_id: number; allow_sending_without_reply: true }
+} =>
+  target.replyToMessageId === undefined
+    ? {}
+    : {
+        reply_parameters: {
+          message_id: target.replyToMessageId,
+          allow_sending_without_reply: true,
+        },
+      }
+
 /**
  * Turn generated text into the Bot API call that sends it.
  *
@@ -52,12 +65,5 @@ export const planReply = (target: ReplyTarget, text: string): SendMessagePayload
   chat_id: target.chatId,
   text: truncate(text, MAX_MESSAGE_TEXT),
   link_preview_options: { is_disabled: true },
-  ...(target.replyToMessageId === undefined
-    ? {}
-    : {
-        reply_parameters: {
-          message_id: target.replyToMessageId,
-          allow_sending_without_reply: true,
-        },
-      }),
+  ...replyParametersFor(target),
 })
