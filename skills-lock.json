@@ -14,6 +14,13 @@
       "source": "vercel/ai",
       "sourceType": "github"
     },
+    "daytona": {
+      "commit": "bb89d79f887abee9545fd7bbad0f8253bad77734",
+      "computedHash": "5b93ecc8b27a53d53ae4e12eb4c0b58683b2e376e984ada1c3bcaa8ba0dfa07b",
+      "skillPath": "skills/daytona/SKILL.md",
+      "source": "daytona/skills",
+      "sourceType": "github"
+    },
     "hono": {
       "commit": "e54ce51f6effaeb574ebd2629e89e086e14a2db3",
       "computedHash": "b9aa6ed86fce02216f2f43c4b5c651ba0055f0785a568d84fc446721fc832172",

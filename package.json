@@ -10,10 +10,12 @@
     "test:api": "hono batch test/api-regression.jsonl src/app.ts -e @trigger.dev/sdk",
     "test:telegram": "tsx --test --test-isolation=none test/telegram.test.ts",
     "test:firecrawl": "tsx --test --test-isolation=none test/firecrawl.test.ts",
+    "daytona:hello": "tsx src/scripts/daytona-hello.ts",
     "telegram:webhook": "tsx src/scripts/telegram-webhook.ts"
   },
   "dependencies": {
     "@ai-sdk/gateway": "^4.0.167",
+    "@daytona/sdk": "^2.12.0",
     "@hono/node-server": "^2.1.4",
     "@neon/config": "^1.14.20",
     "@neon/env": "^2.1.23",
