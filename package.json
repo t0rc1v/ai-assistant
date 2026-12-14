@@ -7,7 +7,7 @@
     "build": "tsc -p tsconfig.build.json",
     "start": "node dist/index.js",
     "typecheck": "tsc --noEmit",
-    "test:api": "hono batch test/api-regression.jsonl src/app.ts -e @trigger.dev/sdk",
+    "test:api": "hono batch test/api-regression.jsonl src/app.ts",
     "test:telegram": "tsx --test --test-isolation=none test/telegram.test.ts",
     "test:daytona": "tsx --test --test-isolation=none test/daytona.test.ts",
     "test:firecrawl": "tsx --test --test-isolation=none test/firecrawl.test.ts",

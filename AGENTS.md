@@ -160,15 +160,11 @@ never reach Railway.
 ## Hono CLI
 
 Run `npx hono --help` first, and use the CLI instead of a dev server.
-The app is not at the default path, so pass `src/app.ts` to every command, and
-mark `@trigger.dev/sdk` external (the temporary `/api/test` route triggers a
-task): the CLI bundles the app for Node as ESM, and the Trigger.dev SDK's
-CommonJS dependencies call `require` for Node built-ins, which fails inside that
-bundle. `pnpm test:api` already passes the flag:
+The app is not at the default path, so pass `src/app.ts` to every command:
 
 ```
-npx hono routes src/app.ts -e '@trigger.dev/sdk'
-npx hono batch test/api-regression.jsonl src/app.ts -e '@trigger.dev/sdk'
+npx hono routes src/app.ts
+npx hono batch test/api-regression.jsonl src/app.ts
 ```
 
 ## Docs
