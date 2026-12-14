@@ -19,6 +19,4 @@
 {"method":"POST","path":"/","expect":{"status":405,"body":{"error":"Method Not Allowed"}}}
 {"method":"PUT","path":"/api/health","expect":{"status":405,"body":{"error":"Method Not Allowed"}}}
 {"path":"/marco","expect":{"status":200,"body":"polo"}}
-{"method":"POST","path":"/telegram/webhook","body":{"update_id":1,"message":{"message_id":2,"date":1,"chat":{"id":3,"type":"private"},"text":"hi"}},"expect":{"status":401,"body":{"ok":false,"error":"Unauthorized"}}}
-{"method":"GET","path":"/telegram/webhook","expect":{"status":405,"body":{"error":"Method Not Allowed"}}}
-{"method":"POST","path":"/telegram/webhook","body":{},"expect":{"status":401}}
+{"method":"POST","path":"/telegram/webhook","body":{},"expect":{"status":404,"body":{"error":"Not Found"}}}

@@ -41,27 +41,44 @@ block at the end of this file; load one before changing task code.
 
 ## Telegram AI bot
 
-`POST /telegram/webhook` is implemented in `src/routes/telegram.ts` and mounted in
-`src/app.ts`. It verifies the `X-Telegram-Bot-Api-Secret-Token` header against
-`TELEGRAM_WEBHOOK_SECRET` in constant time, then answers the incoming message
-with a model reply: `src/ai/reply.ts` calls the AI SDK (`generateText`) with a
-cheap AI Gateway model and `src/telegram/reply.ts` turns the text into a
-`sendMessage` call that quotes the original message. Messages without text or a
-caption get a short notice instead of a model call. `src/config.ts` loads `.env`
-(existing environment variables win) and validates `TELEGRAM_BOT_TOKEN`,
-`TELEGRAM_WEBHOOK_SECRET` and `AI_GATEWAY_API_KEY` lazily, so routes that do not
-need them keep working without configuration.
+The bot is a Trigger.dev `chat.agent` reached through a Trigger.dev hosted
+webhook; the Hono app has no Telegram route any more (`POST /telegram/webhook`
+is gone).
+
+- `src/trigger/telegram.ts` declares the `telegram` webhook endpoint
+  (`webhooks.custom` with a `shared-secret` header check on
+  `X-Telegram-Bot-Api-Secret-Token`, deduplicated on `update_id`), plus its two
+  subscribers: a `chat.channels.custom` connector that turns each message into a
+  turn of the agent (`TEXT_UPDATE_FILTER`), and a `webhook()` task that answers
+  a private chat's messages with no text to answer (`NO_TEXT_UPDATE_FILTER`,
+  which leaves groups alone so service messages stay silent). One endpoint means
+  Telegram needs one URL.
+- `src/trigger/telegram-agent.ts` is the agent (`telegram-bot`). Each Telegram
+  chat maps to one durable session through `telegram:{event.message.chat.id}`,
+  and the conversation lives in the transcript storage: `storage` is set to
+  `defaultStorage`, the platform's per-`chatId` snapshot, so memory survives run
+  boundaries without a database and without history in the webhook payload.
+- Replies are posted from the worker through the Bot API:
+  `src/telegram/api.ts` and `src/telegram/reply.ts` (plain text, quoting the
+  original message). `TELEGRAM_BOT_TOKEN` and `AI_GATEWAY_API_KEY` therefore have
+  to exist in the Trigger.dev environment — `npx trigger.dev@latest dev` reads
+  `.env`, deployed environments need them on the Environment Variables page.
+  The endpoint's signing secret must be the same value as
+  `TELEGRAM_WEBHOOK_SECRET`. `src/config.ts` still loads `.env` (existing
+  environment variables win) and validates each variable lazily.
 
 `AI_MODEL` selects the Gateway model slug (default
 `google/gemini-2.5-flash-lite`); any `provider/model` from
 https://ai-gateway.vercel.sh/v1/models works.
 
-- `npm run telegram:webhook set <https-url>` registers the webhook (passes the
-  secret as `secret_token`); `info`, `delete` and `me` are also available.
-- `npm run test:telegram` runs the webhook unit tests in `test/telegram.test.ts`
-  with a fake Bot API and a fake reply generator, so no network, real token or
-  Gateway credits are needed.
-- `npm run test:api` covers the unauthenticated webhook responses (401/405).
+- `npm run telegram:webhook set <trigger-endpoint-url>` registers the endpoint's
+  Webhook URL with `setWebhook` (passing `TELEGRAM_WEBHOOK_SECRET` as
+  `secret_token`); `info`, `delete` and `me` are also available.
+- `npm run test:telegram` runs `test/telegram.test.ts`: message mapping, session
+  keys/filters, reply planning and the channel egress, with a fake Bot API and no
+  network, real token or Gateway credits.
+- `npm run test:api` covers the Hono app, including that `/telegram/webhook` is
+  no longer served.
 
 ## Railway deployment
 
@@ -85,15 +102,14 @@ never reach Railway.
 
 Run `npx hono --help` first, and use the CLI instead of a dev server.
 The app is not at the default path, so pass `src/app.ts` to every command, and
-mark the AI SDK packages and the Trigger.dev SDK external: the CLI bundles the
-app for Node as ESM, and `@vercel/oidc` (a CommonJS dependency of
-`@ai-sdk/gateway`) plus the Trigger.dev SDK's CommonJS dependencies call
-`require` for Node built-ins, which fails inside that bundle. `pnpm test:api`
-already passes the flags:
+mark `@trigger.dev/sdk` external (the temporary `/api/test` route triggers a
+task): the CLI bundles the app for Node as ESM, and the Trigger.dev SDK's
+CommonJS dependencies call `require` for Node built-ins, which fails inside that
+bundle. `pnpm test:api` already passes the flag:
 
 ```
-npx hono routes src/app.ts -e ai -e @ai-sdk/gateway -e @trigger.dev/sdk
-npx hono batch test/api-regression.jsonl src/app.ts -e ai -e @ai-sdk/gateway -e @trigger.dev/sdk
+npx hono routes src/app.ts -e '@trigger.dev/sdk'
+npx hono batch test/api-regression.jsonl src/app.ts -e '@trigger.dev/sdk'
 ```
 
 ## Docs

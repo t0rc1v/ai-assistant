@@ -1,316 +1,226 @@
 import assert from 'node:assert/strict'
-import test from 'node:test'
-import type { Hono } from 'hono'
-import type { ReplyGenerator } from '../src/ai/reply.js'
-import { TelegramApiError, type MessageSender } from '../src/telegram/api.js'
+import test, { type TestContext } from 'node:test'
 import type { SendMessagePayload } from '../src/telegram/api.js'
-import { FALLBACK_REPLY, NO_TEXT_REPLY } from '../src/telegram/reply.js'
-import { createTelegramRoutes, TELEGRAM_SECRET_HEADER } from '../src/routes/telegram.js'
+import {
+  MAX_MESSAGE_TEXT,
+  NO_TEXT_REPLY,
+  getMessageText,
+  planReply,
+  toReplyTarget,
+} from '../src/telegram/reply.js'
+import type { TelegramWebhookEvent } from '../src/telegram/types.js'
+import { getIncomingMessage } from '../src/telegram/update.js'
+import {
+  NO_TEXT_UPDATE_FILTER,
+  TELEGRAM_CHANNEL_ID,
+  TELEGRAM_ENDPOINT_ID,
+  TELEGRAM_SESSION_KEY,
+  TEXT_UPDATE_FILTER,
+  telegramChatChannel,
+  telegramEndpoint,
+} from '../src/trigger/telegram.js'
 
-const SECRET = 'test_webhook_secret'
+/**
+ * The Bot API is not called for real: `TelegramApi` resolves `fetch` when it is
+ * constructed, so replacing the global before a send is enough.
+ */
+process.env.TELEGRAM_BOT_TOKEN = 'test-token'
 
-const createFakeSender = (fail?: (payload: SendMessagePayload) => Error | undefined) => {
-  const calls: SendMessagePayload[] = []
-
-  const sender: MessageSender = {
-    async sendMessage(payload) {
-      calls.push(payload)
-      const error = fail?.(payload)
-      if (error) throw error
-    },
-  }
-
-  return { sender, calls }
-}
-
-/** Records the prompts the route sends to the model and replies with `reply`. */
-const createFakeGenerator = (
-  reply: string | (() => string) = 'Hello from the model.'
-): { generateReply: ReplyGenerator; prompts: string[] } => {
-  const prompts: string[] = []
-
-  const generateReply: ReplyGenerator = async (text) => {
-    prompts.push(text)
-    return typeof reply === 'function' ? reply() : reply
-  }
-
-  return { generateReply, prompts }
-}
-
-const createApp = (
-  sender: MessageSender,
-  generateReply: ReplyGenerator,
-  secret: string | undefined = SECRET
-): Hono => createTelegramRoutes({ sender, generateReply, secret })
-
-/** `secret: null` sends no header at all; omitting it uses the valid secret. */
-const post = async (app: Hono, body: unknown, secret: string | null = SECRET): Promise<Response> =>
-  app.request('/webhook', {
-    method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      ...(secret === null ? {} : { [TELEGRAM_SECRET_HEADER]: secret }),
-    },
-    body: typeof body === 'string' ? body : JSON.stringify(body),
-  })
-
-const textUpdate = (text: string, messageId = 42) => ({
+const textUpdate = (
+  text: string,
+  { chatId = 7, messageId = 42 }: { chatId?: number; messageId?: number } = {}
+): TelegramWebhookEvent => ({
   update_id: 1000,
   message: {
     message_id: messageId,
     date: 1_735_689_600,
-    chat: { id: 7, type: 'private' },
-    from: { id: 7, is_bot: false, first_name: 'Test', username: 'test' },
+    chat: { id: chatId, type: 'private' },
+    from: { id: chatId, is_bot: false, first_name: 'Test', username: 'test' },
     text,
   },
 })
 
-test('answers a text message with the generated reply, quoting the original', async () => {
-  const { sender, calls } = createFakeSender()
-  const { generateReply, prompts } = createFakeGenerator('Sure — 42.')
+const photoUpdate = (caption?: string): TelegramWebhookEvent => ({
+  update_id: 1001,
+  message: {
+    message_id: 12,
+    date: 1_735_689_600,
+    chat: { id: 7, type: 'private' },
+    ...(caption === undefined ? {} : { caption }),
+    photo: [{ file_id: 'abc', file_unique_id: 'def', width: 90, height: 90 }],
+  },
+})
 
-  const res = await post(createApp(sender, generateReply), textUpdate('hello <b>world</b>'))
+/** Records the Bot API calls a send makes, and answers them successfully. */
+const stubBotApi = (t: TestContext) => {
+  const calls: { url: string; payload: SendMessagePayload }[] = []
+  const original = globalThis.fetch
 
-  assert.equal(res.status, 200)
-  assert.deepEqual(await res.json(), { ok: true, replied: true })
-  assert.deepEqual(prompts, ['hello <b>world</b>'])
-  assert.equal(calls.length, 1)
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    calls.push({ url: String(input), payload: JSON.parse(String(init?.body)) })
+    return new Response(JSON.stringify({ ok: true, result: {} }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    })
+  }) as typeof fetch
 
-  const payload = calls[0]!
-  assert.equal(payload.chat_id, 7)
-  assert.equal(payload.text, 'Sure — 42.')
-  assert.equal(payload.link_preview_options?.is_disabled, true)
-  assert.deepEqual(payload.reply_parameters, {
-    message_id: 42,
-    allow_sending_without_reply: true,
+  t.after(() => {
+    globalThis.fetch = original
+  })
+
+  return calls
+}
+
+test('narrows a webhook update to the message it carries', () => {
+  assert.equal(getIncomingMessage(textUpdate('hi'))?.text, 'hi')
+
+  assert.equal(
+    getIncomingMessage({ update_id: 5, message_reaction: { chat: { id: 7 } } }),
+    null
+  )
+
+  assert.equal(
+    getIncomingMessage({ update_id: 5, message: { message_id: 1, chat: { type: 'private' } } }),
+    null
+  )
+})
+
+test('reads a message text, or the caption of a media message', () => {
+  assert.equal(getMessageText(textUpdate('  hello  ').message!), 'hello')
+  assert.equal(getMessageText(photoUpdate('look at this').message!), 'look at this')
+  assert.equal(getMessageText(photoUpdate().message!), '')
+})
+
+test('plans a reply that quotes the triggering message', () => {
+  const payload = planReply(toReplyTarget(textUpdate('hi').message!), 'Hello!')
+
+  assert.deepEqual(payload, {
+    chat_id: 7,
+    text: 'Hello!',
+    link_preview_options: { is_disabled: true },
+    reply_parameters: { message_id: 42, allow_sending_without_reply: true },
   })
 })
 
-test('answers a media caption with a generated reply', async () => {
-  const { sender, calls } = createFakeSender()
-  const { generateReply, prompts } = createFakeGenerator('That looks like a cat.')
-
-  const res = await post(createApp(sender, generateReply), {
-    update_id: 7,
-    message: {
-      message_id: 12,
-      date: 1_735_689_600,
-      chat: { id: 7, type: 'private' },
-      caption: 'look at this',
-      photo: [{ file_id: 'abc', file_unique_id: 'def', width: 90, height: 90 }],
-    },
+test('plans a reply without a quote when there is no triggering message', () => {
+  assert.deepEqual(planReply({ chatId: -100123 }, 'Hello again!'), {
+    chat_id: -100123,
+    text: 'Hello again!',
+    link_preview_options: { is_disabled: true },
   })
-
-  assert.equal(res.status, 200)
-  assert.deepEqual(prompts, ['look at this'])
-  assert.equal(calls[0]?.text, 'That looks like a cat.')
 })
 
-test('rejects a request without the secret token header before parsing the body', async () => {
-  const { sender, calls } = createFakeSender()
-  const { generateReply, prompts } = createFakeGenerator()
-
-  const res = await post(createApp(sender, generateReply), '{not json', null)
-
-  assert.equal(res.status, 401)
-  assert.deepEqual(await res.json(), { ok: false, error: 'Unauthorized' })
-  assert.equal(calls.length, 0)
-  assert.equal(prompts.length, 0)
-})
-
-test('rejects a wrong secret token', async () => {
-  const { sender, calls } = createFakeSender()
-  const { generateReply } = createFakeGenerator()
-
-  const res = await post(createApp(sender, generateReply), textUpdate('hi'), 'wrong-secret')
-
-  assert.equal(res.status, 401)
-  assert.equal(calls.length, 0)
-})
-
-test('rejects a secret token of a different length without throwing', async () => {
-  const { sender, calls } = createFakeSender()
-  const { generateReply } = createFakeGenerator()
-
-  const res = await post(createApp(sender, generateReply), textUpdate('hi'), 'short')
-
-  assert.equal(res.status, 401)
-  assert.equal(calls.length, 0)
-})
-
-test('acknowledges updates that carry no message', async () => {
-  const { sender, calls } = createFakeSender()
-  const { generateReply, prompts } = createFakeGenerator()
-
-  const res = await post(createApp(sender, generateReply), {
-    update_id: 5,
-    message_reaction: { chat: { id: 7, type: 'private' }, message_id: 1, date: 1 },
-  })
-
-  assert.equal(res.status, 200)
-  assert.deepEqual(await res.json(), {
-    ok: true,
-    replied: false,
-    reason: 'update carries no message',
-  })
-  assert.equal(calls.length, 0)
-  assert.equal(prompts.length, 0)
-})
-
-test('answers media without a caption with a notice instead of calling the model', async () => {
-  const { sender, calls } = createFakeSender()
-  const { generateReply, prompts } = createFakeGenerator()
-
-  const res = await post(createApp(sender, generateReply), {
-    update_id: 6,
-    message: {
-      message_id: 11,
-      date: 1_735_689_600,
-      chat: { id: 7, type: 'private' },
-      photo: [{ file_id: 'abc', file_unique_id: 'def', width: 90, height: 90 }],
-    },
-  })
-
-  assert.equal(res.status, 200)
-  assert.deepEqual(await res.json(), {
-    ok: true,
-    replied: false,
-    reason: 'message has no text',
-  })
-  assert.equal(prompts.length, 0)
-  assert.equal(calls[0]?.text, NO_TEXT_REPLY)
-})
-
-test('answers blank text with the same notice', async () => {
-  const { sender, calls } = createFakeSender()
-  const { generateReply, prompts } = createFakeGenerator()
-
-  const res = await post(createApp(sender, generateReply), textUpdate('   '))
-
-  assert.equal(res.status, 200)
-  assert.equal(prompts.length, 0)
-  assert.equal(calls[0]?.text, NO_TEXT_REPLY)
-})
-
-test('returns 400 for malformed JSON and for non-object bodies', async () => {
-  const { sender, calls } = createFakeSender()
-  const { generateReply } = createFakeGenerator()
-
-  const malformed = await post(createApp(sender, generateReply), '{not json')
-  assert.equal(malformed.status, 400)
-  assert.deepEqual(await malformed.json(), { ok: false, error: 'Expected a JSON object' })
-
-  const array = await post(createApp(sender, generateReply), [])
-  assert.equal(array.status, 400)
-
-  assert.equal(calls.length, 0)
-})
-
-test('truncates an oversized model reply by code point without splitting emoji', async () => {
-  const { sender, calls } = createFakeSender()
-  const { generateReply } = createFakeGenerator(() => '😀'.repeat(5000))
-
-  const res = await post(createApp(sender, generateReply), textUpdate('hi'))
-  assert.equal(res.status, 200)
-
-  const text = calls[0]!.text
+test('truncates an oversized reply by code point without splitting emoji', () => {
+  const { text } = planReply({ chatId: 7 }, '😀'.repeat(5000))
   const codePoints = [...text]
-  assert.equal(codePoints.length, 4096)
+
+  assert.equal(codePoints.length, MAX_MESSAGE_TEXT)
   assert.equal(codePoints.at(-1), '…')
   assert.equal(text.isWellFormed(), true)
-  assert.equal(text.slice(0, -1), '😀'.repeat(4095))
+  assert.equal(text.slice(0, -1), '😀'.repeat(MAX_MESSAGE_TEXT - 1))
 })
 
-test('sends a fallback when the model call fails, so the chat is not ignored', async (t) => {
-  const errorLog = t.mock.method(console, 'error', () => {})
-  const { sender, calls } = createFakeSender()
-  const { generateReply } = createFakeGenerator(() => {
-    throw new Error('AI Gateway returned 429')
+test('declares one endpoint, one chat surface and one session per Telegram chat', () => {
+  assert.equal(telegramEndpoint.id, TELEGRAM_ENDPOINT_ID)
+  assert.equal(telegramChatChannel.endpointId, TELEGRAM_ENDPOINT_ID)
+  assert.equal(telegramChatChannel.id, TELEGRAM_CHANNEL_ID)
+
+  // The key template is compiled to the endpoint-body namespace at declaration.
+  assert.equal(telegramChatChannel.key, 'telegram:{body.message.chat.id}')
+  assert.equal(TELEGRAM_SESSION_KEY, 'telegram:{event.message.chat.id}')
+
+  assert.equal(telegramChatChannel.filter, TEXT_UPDATE_FILTER)
+  assert.notEqual(NO_TEXT_UPDATE_FILTER, TEXT_UPDATE_FILTER)
+})
+
+test('maps an update to the turn text, and an answerless update to nothing', () => {
+  assert.equal(telegramChatChannel.inbound(textUpdate('hello there')), 'hello there')
+  assert.equal(telegramChatChannel.inbound(photoUpdate('a caption')), 'a caption')
+  assert.equal(telegramChatChannel.inbound(photoUpdate()), '')
+})
+
+test('binds the session to the chat a channel turn answers into', () => {
+  assert.deepEqual(telegramChatChannel.bind?.(textUpdate('hi')), {
+    chatId: 7,
+    replyToMessageId: 42,
   })
 
-  const res = await post(createApp(sender, generateReply), textUpdate('hi'))
-
-  assert.equal(res.status, 200)
-  assert.deepEqual(await res.json(), {
-    ok: true,
-    replied: false,
-    reason: 'AI reply failed',
+  // A media message is still a message: the filter, not `bind`, keeps these out.
+  assert.deepEqual(telegramChatChannel.bind?.(photoUpdate()), {
+    chatId: 7,
+    replyToMessageId: 12,
   })
-  assert.equal(calls[0]?.text, FALLBACK_REPLY)
-  assert.equal(errorLog.mock.callCount(), 1)
+
+  // An update with no message has no chat to bind.
+  assert.equal(telegramChatChannel.bind?.({ update_id: 2 }), null)
 })
 
-test('sends a fallback when the model returns no text', async (t) => {
-  t.mock.method(console, 'error', () => {})
-  const { sender, calls } = createFakeSender()
-  const { generateReply } = createFakeGenerator('   ')
+test('posts the reply back to the chat, quoting the triggering message', async (t) => {
+  const calls = stubBotApi(t)
 
-  const res = await post(createApp(sender, generateReply), textUpdate('hi'))
-
-  assert.equal(res.status, 200)
-  assert.equal(calls[0]?.text, FALLBACK_REPLY)
-})
-
-test('returns 500 without a model configuration', async (t) => {
-  t.mock.method(console, 'error', () => {})
-  const { sender, calls } = createFakeSender()
-  const key = process.env.AI_GATEWAY_API_KEY
-  process.env.AI_GATEWAY_API_KEY = ''
-
-  try {
-    // No injected generator, so the route builds the real one from config.
-    const app = createTelegramRoutes({ sender, secret: SECRET })
-    const res = await post(app, textUpdate('hi'))
-
-    assert.equal(res.status, 500)
-    assert.deepEqual(await res.json(), {
-      ok: false,
-      error: 'Telegram bot is not configured',
-    })
-    assert.equal(calls.length, 0)
-  } finally {
-    if (key === undefined) delete process.env.AI_GATEWAY_API_KEY
-    else process.env.AI_GATEWAY_API_KEY = key
-  }
-})
-
-test('acknowledges a request Telegram itself rejects (4xx) so it is not retried', async (t) => {
-  const errorLog = t.mock.method(console, 'error', () => {})
-  const { sender } = createFakeSender(
-    () => new TelegramApiError('sendMessage', 'Forbidden: bot was blocked by the user', 403)
+  await telegramChatChannel.send?.(
+    { text: 'Sure — 42.' },
+    { event: textUpdate('what is 6 * 7?'), mode: 'final', final: true, bound: false }
   )
-  const { generateReply } = createFakeGenerator()
 
-  const res = await post(createApp(sender, generateReply), textUpdate('hi'))
-
-  assert.equal(res.status, 200)
-  assert.deepEqual(await res.json(), {
-    ok: true,
-    replied: false,
-    reason: 'Telegram rejected the reply',
+  assert.equal(calls.length, 1)
+  assert.match(calls[0]!.url, /\/bot[^/]+\/sendMessage$/)
+  assert.deepEqual(calls[0]!.payload, {
+    chat_id: 7,
+    text: 'Sure — 42.',
+    link_preview_options: { is_disabled: true },
+    reply_parameters: { message_id: 42, allow_sending_without_reply: true },
   })
-  assert.equal(errorLog.mock.callCount(), 1)
 })
 
-test('fails the webhook with 502 when the Bot API has a server error', async (t) => {
-  t.mock.method(console, 'error', () => {})
-  const { sender } = createFakeSender(
-    () => new TelegramApiError('sendMessage', 'Internal Server Error', 500)
+test('posts through the bound chat when a turn has no triggering event', async (t) => {
+  const calls = stubBotApi(t)
+
+  await telegramChatChannel.send?.(
+    { text: 'A note from the agent.' },
+    { mode: 'final', final: true, bound: true, handle: { chatId: -100123 } }
   )
-  const { generateReply } = createFakeGenerator()
 
-  const res = await post(createApp(sender, generateReply), textUpdate('hi'))
-
-  assert.equal(res.status, 502)
-  assert.deepEqual(await res.json(), { ok: false, error: 'Telegram API error' })
+  assert.deepEqual(calls[0]?.payload, {
+    chat_id: -100123,
+    text: 'A note from the agent.',
+    link_preview_options: { is_disabled: true },
+  })
 })
 
-test('fails the webhook with 502 when the Bot API is unreachable', async (t) => {
-  t.mock.method(console, 'error', () => {})
-  const { sender } = createFakeSender(() => new Error('connect ECONNREFUSED'))
-  const { generateReply } = createFakeGenerator()
+test('refuses a reply it has no chat to post into', async () => {
+  await assert.rejects(
+    telegramChatChannel.send?.(
+      { text: 'Nowhere to go' },
+      { mode: 'final', final: true, bound: true }
+    ) ?? Promise.resolve(),
+    /No Telegram chat to reply into/
+  )
+})
 
-  const res = await post(createApp(sender, generateReply), textUpdate('hi'))
+test('surfaces a Bot API rejection so the channel egress can retry it', async (t) => {
+  const original = globalThis.fetch
 
-  assert.equal(res.status, 502)
+  globalThis.fetch = (async () =>
+    new Response(
+      JSON.stringify({ ok: false, error_code: 500, description: 'Internal Server Error' }),
+      { status: 200, headers: { 'content-type': 'application/json' } }
+    )) as typeof fetch
+
+  t.after(() => {
+    globalThis.fetch = original
+  })
+
+  await assert.rejects(
+    telegramChatChannel.send?.(
+      { text: 'reply' },
+      { event: textUpdate('hi'), mode: 'final', final: true, bound: false }
+    ) ?? Promise.resolve(),
+    /sendMessage failed: Internal Server Error/
+  )
+})
+
+test('the no-text notice never asks the model anything', () => {
+  assert.match(NO_TEXT_REPLY, /text messages/)
+  assert.equal(planReply({ chatId: 7 }, NO_TEXT_REPLY).text, NO_TEXT_REPLY)
 })

@@ -34,6 +34,19 @@ export type TelegramUpdate = {
   [field: string]: unknown
 }
 
+/**
+ * The event a Telegram webhook endpoint receives.
+ *
+ * This is the type the Trigger.dev endpoint is declared with, so `filter`
+ * expressions, session keys and channel hooks are all checked against it at
+ * build time. The webhook itself is registered with
+ * `allowed_updates: ["message"]`, so only new messages are delivered.
+ */
+export type TelegramWebhookEvent = {
+  update_id: number
+  message?: TelegramMessage
+}
+
 export type WebhookInfo = {
   url: string
   has_custom_certificate: boolean

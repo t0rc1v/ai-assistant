@@ -1,10 +1,14 @@
 /**
  * Manage the Telegram webhook for this bot.
  *
- *   pnpm telegram:webhook set https://example.com/telegram/webhook
+ *   pnpm telegram:webhook set <trigger.dev webhook url>
  *   pnpm telegram:webhook info
  *   pnpm telegram:webhook delete
  *   pnpm telegram:webhook me
+ *
+ * The URL to register is the `telegram` endpoint's Webhook URL on the Trigger.dev
+ * Webhooks page (dashboard → Webhooks → telegram), not this app's own origin:
+ * Trigger.dev verifies and stores every update before it reaches the agent.
  *
  * Reads TELEGRAM_BOT_TOKEN and, for `set`, TELEGRAM_WEBHOOK_SECRET from the
  * environment (`.env` is loaded by src/config.ts).
@@ -23,7 +27,8 @@ const USAGE = `Usage: pnpm telegram:webhook <command> [options]
 
 Commands:
   set <url>    Register the webhook URL, sending TELEGRAM_WEBHOOK_SECRET as the
-               X-Telegram-Bot-Api-Secret-Token header on every update
+               X-Telegram-Bot-Api-Secret-Token header on every update. Use the
+               Trigger.dev "telegram" endpoint's Webhook URL
   info         Show the current webhook configuration and last delivery error
   delete       Remove the webhook (the bot falls back to getUpdates)
   me           Show the bot identity for the configured token
@@ -150,6 +155,9 @@ const main = async (): Promise<void> => {
       console.log(`  allowed updates:   ${allowedUpdates.join(', ')}`)
       console.log(`  max connections:   ${maxConnections}`)
       console.log(`  drop pending:      ${values['drop-pending']}`)
+      console.log(
+        '\nMake sure the same value is stored as the signing secret of the Trigger.dev endpoint.'
+      )
       console.log('\nSend the bot a message on Telegram to get an AI reply.')
       return
     }

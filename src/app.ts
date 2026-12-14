@@ -2,7 +2,6 @@ import { Hono } from 'hono'
 import { HTTPException } from 'hono/http-exception'
 import { methodNotAllowed } from 'hono/method-not-allowed'
 import { api } from './routes/api.js'
-import { telegram } from './routes/telegram.js'
 import { test } from './routes/test.js'
 
 const app = new Hono()
@@ -33,7 +32,6 @@ app.get('/', (c) => {
       health: '/api/health',
       models: '/api/models',
       conversations: '/api/conversations',
-      telegramWebhook: '/telegram/webhook',
     },
   })
 })
@@ -42,7 +40,6 @@ app.get('/marco', (c) => c.text('polo'))
 
 app.route('/api', api)
 app.route('/api/test', test)
-app.route('/telegram', telegram)
 
 app.notFound((c) => {
   return c.json({ error: 'Not Found', method: c.req.method, path: c.req.path }, 404)
