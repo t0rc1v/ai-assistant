@@ -49,12 +49,12 @@ export type AiConfig = {
 }
 
 /**
- * Default model, picked from https://ai-gateway.vercel.sh/v1/models as a
- * low-cost broadly available chat model: $0.10 per million input tokens and
- * $0.40 per million output tokens, a 1M-token context, vision input, tool use
- * and structured output. Set `AI_MODEL` to use a different slug.
+ * Default model, picked from https://ai-gateway.vercel.sh/v1/models for its
+ * tool use and vision support at a low price, with free-tier availability:
+ * $0.20 per million input tokens, $1.25 per million output tokens, and a
+ * 400K-token context. Set `AI_MODEL` to use a different slug.
  */
-export const DEFAULT_AI_MODEL = 'deepseek/deepseek-v4.1-flash-1214'
+export const DEFAULT_AI_MODEL = 'openai/gpt-5.4-nano'
 
 export const getTelegramBotToken = (): string => requireEnv('TELEGRAM_BOT_TOKEN')
 

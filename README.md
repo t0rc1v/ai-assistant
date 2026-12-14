@@ -69,7 +69,7 @@ The bot is a durable Trigger.dev `chat.agent` declared in
 | `AI_GATEWAY_API_KEY`               | yes      | AI Gateway API key, from the [Vercel dashboard](https://vercel.com/d?to=%2F%5Bteam%5D%2F~%2Fai-gateway%2Fapi-keys) |
 | `FIRECRAWL_API_KEY`                | yes      | Firecrawl API key for the agent's live lookup tools ([get a key](https://www.firecrawl.dev/app/api-keys)) |
 | `DAYTONA_API_KEY`                  | yes      | Daytona API key for the agent's per-chat sandbox ([get a key](https://app.daytona.com/dashboard/keys)) |
-| `AI_MODEL`                         | no       | Gateway model slug, default `deepseek/deepseek-v4.1-flash-1214`                                  |
+| `AI_MODEL`                         | no       | Gateway model slug, default `openai/gpt-5.4-nano`                                                |
 | `TELEGRAM_API_BASE_URL`            | no       | Defaults to `https://api.telegram.org`                                                           |
 | `FIRECRAWL_API_URL`                | no       | Defaults to `https://api.firecrawl.dev`; set only for a custom Firecrawl API deployment          |
 | `TRIGGER_SECRET_KEY`               | no       | Local Trigger.dev CLI key (`tr_dev_...`) for `npx trigger.dev@latest dev`; never deploy it       |
@@ -83,9 +83,11 @@ Trigger.dev environments need the bot variables (including
 `TRIGGER_SECRET_KEY` is local only and must never be synced to Railway or another
 deployment; see `AGENTS.md`.
 
-The default model is one of the cheapest in the Gateway catalog (about $0.10
-per million input tokens and $0.40 per million output tokens); pick another
+The default model is available on the Gateway free tier and costs about $0.20
+per million input tokens and $1.25 per million output tokens; pick another
 `provider/model` slug from https://ai-gateway.vercel.sh/v1/models to change it.
+Some models in the catalog require paid Gateway credits even on a free-tier
+account, so verify free-tier access before switching.
 
 The lookup tools are bounded (at most four web pages and four data-tool
 contracts per search, and clipped page/data payloads) so a chat turn stays
