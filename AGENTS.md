@@ -35,8 +35,11 @@ when `SENTRY_ENVIRONMENT=production`, otherwise use
   OpenTelemetry, and registers `tasks.onFailure` to capture exhausted task
   failures with task, run, attempt, environment, and deployment metadata.
   `beforeSend` fills Sentry's environment and release from the Trigger.dev
-  context. Sentry does not receive Trigger.dev's AI SDK spans; use Trigger.dev's
-  own traces for those.
+  context. It also enables Sentry's Vercel AI integration plus the
+  `ConversationId` integration so AI SDK `gen_ai` spans from the Telegram agent
+  reach Sentry. Trace sampling uses `SENTRY_TRACES_SAMPLE_RATE` (default 0.1 in
+  production and 1 elsewhere). The agent run sets Sentry's conversation ID from
+  the chat session ID and attaches the Clerk user ID when available.
 - Source maps: `tsconfig.build.json` emits them, and
   `scripts/sentry-sourcemaps.mjs` injects debug IDs and uploads `dist/` after
   `tsc` when a token is present. Trigger.dev deploy uploads use the Sentry

@@ -1,6 +1,7 @@
 import { createGateway } from '@ai-sdk/gateway'
 import { chat, defaultStorage } from '@trigger.dev/sdk/ai'
 import { stepCountIs } from 'ai'
+import * as Sentry from '@sentry/node'
 import { getAiConfig } from '../config.js'
 import { prepareAttachmentMessages } from '../telegram/attachments.js'
 import { firecrawlTools } from '../tools/firecrawl.js'
@@ -80,22 +81,31 @@ export const telegramAgent = chat.agent({
   }),
   channels: [telegramChatChannel],
   storage: defaultStorage,
-  run: async ({ chatId, messages, tools, signal, streamText }) => {
-    // Resolved per turn so a missing key fails the turn (and reports it) rather
-    // than the worker's boot. The slug is a `provider/model` string, so the AI
-    // SDK routes the call through the AI Gateway and `AI_MODEL` is config only.
-    const { apiKey, model } = getAiConfig()
-    const gateway = createGateway({ apiKey })
-    const modelMessages = await prepareAttachmentMessages(messages, chatId)
+  run: async ({ chatId, messages, tools, signal, streamText }) =>
+    Sentry.withIsolationScope(async () => {
+      // Group each chat's AI spans into one Sentry conversation and attribute
+      // them to the linked Clerk user, without sharing scope between runs.
+      Sentry.setConversationId(chatId)
+      const sessionUserId = chatId.replace(/^telegram:/, '')
+      if (sessionUserId.startsWith('user_')) {
+        Sentry.setUser({ id: sessionUserId })
+      }
 
-    return streamText({
-      model: gateway(model),
-      messages: modelMessages,
-      abortSignal: signal,
-      maxOutputTokens: MAX_OUTPUT_TOKENS,
-      tools,
-      stopWhen: stepCountIs(MAX_STEPS),
-      timeout: REQUEST_TIMEOUT_MS,
-    })
-  },
+      // Resolved per turn so a missing key fails the turn (and reports it) rather
+      // than the worker's boot. The slug is a `provider/model` string, so the AI
+      // SDK routes the call through the AI Gateway and `AI_MODEL` is config only.
+      const { apiKey, model } = getAiConfig()
+      const gateway = createGateway({ apiKey })
+      const modelMessages = await prepareAttachmentMessages(messages, chatId)
+
+      return streamText({
+        model: gateway(model),
+        messages: modelMessages,
+        abortSignal: signal,
+        maxOutputTokens: MAX_OUTPUT_TOKENS,
+        tools,
+        stopWhen: stepCountIs(MAX_STEPS),
+        timeout: REQUEST_TIMEOUT_MS,
+      })
+    }),
 })

@@ -121,6 +121,7 @@ Telegram ID (`message.from.id`) in the `channel_identifiers` table:
 | `TELEGRAM_REQUIRE_CLERK_ID` | no | Defaults to `true`; set to `false` only for the cutover deployment described below |
 | `SENTRY_DSN` | yes | Sentry project DSN for task failure reporting |
 | `SENTRY_ENVIRONMENT` | no | Set `production` on the production worker; defaults to `development` |
+| `SENTRY_TRACES_SAMPLE_RATE` | no | Defaults to 1 locally and 0.1 when `SENTRY_ENVIRONMENT=production`; applies to Sentry AI spans from the worker |
 | `SENTRY_AUTH_TOKEN` | no | Sentry org auth token (`org:ci` scope) as a secret for deploy-time source map uploads |
 
 The Trigger.dev `telegram` endpoint's signing secret is a setting on its
@@ -206,10 +207,14 @@ The Hono app and the Trigger.dev worker report to Sentry project
 (`pnpm dev` and `pnpm start`), which captures errors, traces, and
 `console.warn`/`console.error` logs. Trigger.dev auto-loads
 `src/trigger/init.ts`, which reports exhausted task failures with task, run,
-and environment context. It leaves Sentry's default integrations off because
-Trigger.dev has its own OpenTelemetry tracing. Request bodies, headers,
-cookies, user info, query parameters, generative AI inputs/outputs, database
-query data, and stack locals are disabled in Sentry's data collection.
+and environment context, and captures AI SDK `gen_ai` spans for the Telegram
+agent. The agent's Sentry conversation is keyed by the chat session ID, with the
+Clerk user ID attached when available. It leaves Sentry's default integrations
+off because Trigger.dev has its own OpenTelemetry tracing, adding only Sentry's
+Vercel AI and conversation-ID integrations. Request bodies, headers, cookies,
+query parameters, generative AI inputs/outputs, database query data, and stack
+locals are disabled in Sentry's data collection; automatic user info collection
+is also disabled, with the explicit Clerk user ID used for AI conversations.
 
 Sentry uses `SENTRY_DSN` and `SENTRY_ENVIRONMENT` (`production` on deployed
 services). Trace sampling is 100% locally and 10% when
