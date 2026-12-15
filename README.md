@@ -26,8 +26,12 @@ The bot is a durable Trigger.dev `chat.agent` declared in
 secret token and serves private chats only. The route looks up the sender's
 Telegram ID (`message.from.id`) in the `channel_identifiers` table:
 
-- **Linked sender:** Hono forwards the update to the Trigger.dev hosted
-  `telegram` endpoint (`src/trigger/telegram.ts`) with the linked
+- **Linked sender without Pro:** Hono checks the linked Clerk user's active
+  billing plan slug through the Clerk Backend API and replies with a link to
+  the hosted Account Portal billing tab so they can upgrade. The update never
+  reaches Trigger.dev.
+- **Linked sender with Pro:** Hono forwards the update to the Trigger.dev
+  hosted `telegram` endpoint (`src/trigger/telegram.ts`) with the linked
   `clerkUserId` attached. The Trigger endpoint authenticates the forward with
   its own signing secret.
 - **Unlinked sender:** Hono starts Clerk's Device Authorization Grant for the
@@ -90,6 +94,8 @@ Telegram ID (`message.from.id`) in the `channel_identifiers` table:
 | `TRIGGER_SECRET_KEY` | yes | Production Trigger.dev **Trigger only** API key for starting `telegram-link-account`; never copy the local `tr_dev_...` key |
 | `CLERK_FRONTEND_API_URL` | yes | Clerk Frontend API URL / issuer, e.g. `https://your-app.clerk.accounts.dev` |
 | `CLERK_OAUTH_CLIENT_ID` | yes | Client ID of the public OAuth app with Device Authorization Grant enabled |
+| `CLERK_SECRET_KEY` | yes | Clerk Backend API secret key; Hono reads the linked user's billing subscription and plan slug with it |
+| `CLERK_ACCOUNT_PORTAL_URL` | no | Hosted Account Portal base URL for the upgrade link. When omitted, Hono reads the portal's user profile URL from `CLERK_FRONTEND_API_URL`'s `/v1/environment`; set it to skip that lookup |
 | `TELEGRAM_API_BASE_URL` | no | Defaults to `https://api.telegram.org` |
 
 **Trigger.dev worker (production environment)**
@@ -204,6 +210,7 @@ documents.
 pnpm test:api       # route regression suite (in-process, no server)
 pnpm test:telegram  # webhook unit tests with a fake Bot API
 pnpm test:telegram-link # Hono ingress, Clerk device flow, and link-task tests
+pnpm test:clerk-billing # Clerk billing lookup and plan-slug tests (fake Clerk API)
 pnpm test:daytona   # sandbox tool and attachment unit tests with a fake workspace
 pnpm test:firecrawl # lookup tool and agent-instruction tests (fake Firecrawl client, no network)
 pnpm typecheck

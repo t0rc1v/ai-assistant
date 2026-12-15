@@ -98,13 +98,31 @@ export type ClerkOAuthConfig = {
   clientId: string
 }
 
+/** Secret key for Clerk Backend API reads such as a user's billing subscription. */
+export const getClerkSecretKey = (): string => requireEnv('CLERK_SECRET_KEY')
+
+/** The instance's Frontend API origin, e.g. `https://your-app.clerk.accounts.dev`. */
+export const getClerkFrontendApiUrl = (): string =>
+  requireEnv('CLERK_FRONTEND_API_URL').replace(/\/+$/, '')
+
+/**
+ * Optional base URL of Clerk's hosted Account Portal. When this is not set,
+ * the portal URL is read from the Frontend API environment because the portal
+ * can live on a different host (for example `<slug>.accounts.dev` while the
+ * Frontend API is `<slug>.clerk.accounts.dev`).
+ */
+export const getClerkAccountPortalUrl = (): string | undefined => {
+  const configured = readEnv('CLERK_ACCOUNT_PORTAL_URL')
+  return configured?.replace(/\/+$/, '')
+}
+
 /**
  * Public OAuth app used for Clerk's Device Authorization Grant. The issuer is
  * the instance's Frontend API URL (for example
  * `https://your-app.clerk.accounts.dev`), where the OAuth endpoints live.
  */
 export const getClerkOAuthConfig = (): ClerkOAuthConfig => ({
-  issuerUrl: requireEnv('CLERK_FRONTEND_API_URL').replace(/\/+$/, ''),
+  issuerUrl: getClerkFrontendApiUrl(),
   clientId: requireEnv('CLERK_OAUTH_CLIENT_ID'),
 })
 

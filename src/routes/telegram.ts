@@ -1,15 +1,22 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
 import { Hono } from 'hono'
+import { getClerkBillingUrl } from '../clerk/account-portal.js'
+import { ClerkBilling } from '../clerk/billing.js'
 import type { ClerkDeviceAuthorization } from '../clerk/device-auth.js'
 import { ClerkDeviceAuth } from '../clerk/device-auth.js'
 import {
   getClerkOAuthConfig,
+  getClerkSecretKey,
   getTelegramApiConfig,
   getTelegramWebhookSecret,
   getTriggerTelegramWebhookSecret,
   getTriggerTelegramWebhookUrl,
 } from '../config.js'
 import { TelegramApi } from '../telegram/api.js'
+import {
+  TELEGRAM_PRO_PLAN_SLUG,
+  buildTelegramUpgradeMessage,
+} from '../telegram/billing.js'
 import {
   TELEGRAM_LINK_TASK_ID,
   buildTelegramConnectMessage,
@@ -28,6 +35,8 @@ const TELEGRAM_SECRET_HEADER = 'x-telegram-bot-api-secret-token'
 export type TelegramWebhookDeps = {
   getWebhookSecret?: () => string
   lookupClerkUserId?: (externalUserId: string) => Promise<string | null>
+  hasActiveClerkPlan?: (clerkUserId: string, planSlug: string) => Promise<boolean>
+  getBillingPortalUrl?: () => Promise<string> | string
   startDeviceAuthorization?: () => Promise<ClerkDeviceAuthorization>
   triggerLinkTask?: (payload: TelegramLinkTaskPayload) => Promise<unknown>
   sendReply?: (target: ReplyTarget, text: string) => Promise<void>
@@ -47,6 +56,14 @@ const sameSecret = (provided: string, expected: string): boolean =>
 const defaultLookup = async (externalUserId: string): Promise<string | null> => {
   const { findClerkUserId } = await import('../channel-identifiers.js')
   return findClerkUserId('telegram', externalUserId)
+}
+
+const defaultHasActiveClerkPlan = async (
+  clerkUserId: string,
+  planSlug: string
+): Promise<boolean> => {
+  const billing = new ClerkBilling({ secretKey: getClerkSecretKey() })
+  return billing.hasActivePlan(clerkUserId, planSlug)
 }
 
 const defaultForward = async (
@@ -71,13 +88,16 @@ const defaultSendReply = async (target: ReplyTarget, text: string): Promise<void
 /**
  * Telegram -> Hono ingress. Telegram authenticates with
  * `TELEGRAM_WEBHOOK_SECRET`; Hono looks up the sender's Telegram ID and either
- * forwards a linked user's private-chat update to the Trigger.dev endpoint with
- * their Clerk user id attached, or starts Clerk's device authorization flow
- * and sends the user a short code and verification link.
+ * starts Clerk's device authorization flow for an unlinked sender, replies
+ * with the hosted billing page for a linked sender without the Pro plan, or
+ * forwards a linked Pro user's private-chat update to the Trigger.dev endpoint
+ * with their Clerk user id attached.
  */
 export const createTelegramRoutes = (deps: TelegramWebhookDeps = {}) => {
   const getWebhookSecret = deps.getWebhookSecret ?? getTelegramWebhookSecret
   const lookupClerkUserId = deps.lookupClerkUserId ?? defaultLookup
+  const hasActiveClerkPlan = deps.hasActiveClerkPlan ?? defaultHasActiveClerkPlan
+  const getBillingPortalUrl = deps.getBillingPortalUrl ?? getClerkBillingUrl
   const startDeviceAuthorization =
     deps.startDeviceAuthorization ??
     (async () => new ClerkDeviceAuth(getClerkOAuthConfig()).start())
@@ -131,6 +151,25 @@ export const createTelegramRoutes = (deps: TelegramWebhookDeps = {}) => {
     const clerkUserId = await lookupClerkUserId(telegramUserId)
 
     if (clerkUserId !== null) {
+      let isPro: boolean
+      try {
+        isPro = await hasActiveClerkPlan(clerkUserId, TELEGRAM_PRO_PLAN_SLUG)
+      } catch (error) {
+        console.error(
+          "[telegram] Could not verify the linked user's Clerk billing plan:",
+          error
+        )
+        return c.json({ error: 'Bad Gateway' }, 502)
+      }
+
+      if (!isPro) {
+        await sendReply(
+          toReplyTarget(message),
+          buildTelegramUpgradeMessage(await getBillingPortalUrl())
+        )
+        return c.json({ ok: true })
+      }
+
       const response = await forwardUpdate(update, clerkUserId)
       if (!response.ok) {
         console.error(

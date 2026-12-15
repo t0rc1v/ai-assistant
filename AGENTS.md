@@ -45,11 +45,13 @@ The bot is a Trigger.dev `chat.agent` behind a Hono ingress at
 `POST /telegram/webhook` and a Trigger.dev hosted webhook. Hono verifies
 Telegram's secret (`TELEGRAM_WEBHOOK_SECRET`), accepts private chats only, and
 looks up `message.from.id` in `channel_identifiers` (`src/schema.ts`).
-Linked senders are forwarded to the Trigger.dev `telegram` endpoint with
-`clerkUserId` attached; unlinked senders get a Clerk device-authorization link
-and short code instead, and the `telegram-link-account` task polls Clerk until
-approval and saves the Telegram user -> Clerk user row. Group messages and
-unlinked senders never start the agent.
+Unlinked senders get a Clerk device-authorization link and short code, and the
+`telegram-link-account` task polls Clerk until approval and saves the Telegram
+user -> Clerk user row. Linked senders are gated in Hono by their Clerk Billing
+plan slug (`pro`): non-Pro users get a reply linking to the hosted Account
+Portal billing tab (`/user/billing`), while active Pro users are forwarded to
+the Trigger.dev `telegram` endpoint with `clerkUserId` attached. Group messages,
+unlinked senders, and non-Pro users never start the agent.
 
 - `src/trigger/telegram.ts` declares the `telegram` webhook endpoint
   (`webhooks.custom` with a `shared-secret` header check on
@@ -72,6 +74,13 @@ unlinked senders never start the agent.
   device authorization (`src/clerk/device-auth.ts`, issuer
   `CLERK_FRONTEND_API_URL`, client id `CLERK_OAUTH_CLIENT_ID`), trigger
   `telegram-link-account` via `tasks.trigger`, and receive a connect reply.
+  Linked senders are checked with `ClerkBilling.hasActivePlan(userId, 'pro')`
+  (`src/clerk/billing.ts`, Clerk Backend API `GET /v1/users/{id}/billing/subscription`
+  with `CLERK_SECRET_KEY`); only an active subscription item whose plan slug is
+  `pro` is forwarded. Non-Pro users receive the hosted Account Portal billing
+  link (`src/clerk/account-portal.ts`): `CLERK_ACCOUNT_PORTAL_URL` when set,
+  otherwise `display_config.user_profile_url` from the Frontend API environment
+  plus `/billing`.
 - `src/trigger/telegram-link.ts` waits for approval with durable `wait.for`,
   resolves the Clerk user via `/oauth/userinfo`, and upserts
   `channel_identifiers` via `src/channel-identifiers.ts`; `runTelegramLink`
@@ -165,6 +174,8 @@ https://ai-gateway.vercel.sh/v1/models works.
   fake Firecrawl client and no network, API key or credits.
 - `pnpm test:telegram-link` runs `test/telegram-link.test.ts`: Hono ingress
   verification, linking decisions, device-flow polling, and the connect reply.
+- `pnpm test:clerk-billing` runs `test/clerk-billing.test.ts`: Clerk Billing
+  subscription lookup and plan-slug gating with a fake Clerk API.
 - `npm run test:api` covers the Hono app, including that `/telegram/webhook`
   rejects a request without Telegram's secret.
 

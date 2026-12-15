@@ -6,6 +6,7 @@ import {
   type ClerkDevicePollResult,
 } from '../src/clerk/device-auth.js'
 import { createTelegramRoutes } from '../src/routes/telegram.js'
+import { buildTelegramUpgradeMessage } from '../src/telegram/billing.js'
 import {
   buildTelegramConnectMessage,
   type TelegramLinkTaskPayload,
@@ -15,6 +16,7 @@ import { runTelegramLink } from '../src/telegram/link-flow.js'
 const ISSUER = 'https://clerk.example.test'
 const CLIENT_ID = 'client_public_123'
 const SECRET = 'telegram-ingress-secret'
+const BILLING_URL = 'https://accounts.example.test/user/billing'
 
 const json = (body: unknown, status = 200): Response =>
   new Response(JSON.stringify(body), {
@@ -238,9 +240,18 @@ test('builds a connect reply with the verification link and short code', () => {
   assert.match(text, /10 minutes/)
 })
 
+test('builds the Pro upgrade reply with the hosted billing link', () => {
+  const text = buildTelegramUpgradeMessage(BILLING_URL)
+
+  assert.match(text, /Pro plan/)
+  assert.match(text, /\$20\/month/)
+  assert.ok(text.includes(BILLING_URL))
+})
+
 const routeApp = (overrides: Parameters<typeof createTelegramRoutes>[0] = {}) => {
   const calls = {
     lookups: [] as string[],
+    planChecks: [] as { clerkUserId: string; planSlug: string }[],
     forwarded: [] as { update: Record<string, unknown>; clerkUserId: string }[],
     linkTasks: [] as TelegramLinkTaskPayload[],
     replies: [] as { chatId: number | string; text: string }[],
@@ -253,6 +264,11 @@ const routeApp = (overrides: Parameters<typeof createTelegramRoutes>[0] = {}) =>
       calls.lookups.push(externalUserId)
       return null
     },
+    hasActiveClerkPlan: async (clerkUserId, planSlug) => {
+      calls.planChecks.push({ clerkUserId, planSlug })
+      return true
+    },
+    getBillingPortalUrl: () => BILLING_URL,
     startDeviceAuthorization: async () => ({
       deviceCode: 'device-code',
       userCode: 'BCDF-GHJK',
@@ -333,6 +349,7 @@ test('telegram route forwards a linked private-chat update with the Clerk user i
   assert.equal(response.status, 200)
   assert.deepEqual(await response.json(), { ok: true })
   assert.deepEqual(calls.lookups, ['1234'])
+  assert.deepEqual(calls.planChecks, [{ clerkUserId: 'user_abc', planSlug: 'pro' }])
   assert.equal(calls.forwarded.length, 1)
   assert.equal(calls.forwarded[0]?.clerkUserId, 'user_abc')
   assert.deepEqual(calls.forwarded[0]?.update, update)
@@ -355,6 +372,46 @@ test('telegram route returns a retryable error when forwarding to Trigger fails'
   assert.equal(calls.forwarded.length, 1)
 })
 
+test('telegram route replies with the hosted billing link when a linked user is not on Pro', async () => {
+  const { app, calls } = routeApp({
+    lookupClerkUserId: async (externalUserId) => {
+      calls.lookups.push(externalUserId)
+      return 'user_abc'
+    },
+    hasActiveClerkPlan: async (clerkUserId, planSlug) => {
+      calls.planChecks.push({ clerkUserId, planSlug })
+      return false
+    },
+  })
+
+  const response = await postUpdate(app, privateUpdate())
+
+  assert.equal(response.status, 200)
+  assert.deepEqual(await response.json(), { ok: true })
+  assert.deepEqual(calls.lookups, ['1234'])
+  assert.deepEqual(calls.planChecks, [{ clerkUserId: 'user_abc', planSlug: 'pro' }])
+  assert.equal(calls.forwarded.length, 0)
+  assert.equal(calls.linkTasks.length, 0)
+  assert.equal(calls.replies.length, 1)
+  assert.equal(calls.replies[0]?.chatId, 1234)
+  assert.ok(calls.replies[0]!.text.includes(BILLING_URL))
+})
+
+test('telegram route returns a retryable error when Clerk billing lookup fails', async () => {
+  const { app, calls } = routeApp({
+    lookupClerkUserId: async () => 'user_abc',
+    hasActiveClerkPlan: async () => {
+      throw new Error('Clerk unavailable')
+    },
+  })
+
+  const response = await postUpdate(app, privateUpdate())
+
+  assert.equal(response.status, 502)
+  assert.equal(calls.forwarded.length, 0)
+  assert.equal(calls.replies.length, 0)
+})
+
 test('telegram route starts device auth, schedules the link task, and sends the connect reply', async () => {
   const { app, calls } = routeApp()
 
@@ -363,6 +420,7 @@ test('telegram route starts device auth, schedules the link task, and sends the 
   assert.equal(response.status, 200)
   assert.deepEqual(await response.json(), { ok: true })
   assert.deepEqual(calls.lookups, ['1234'])
+  assert.equal(calls.planChecks.length, 0)
   assert.equal(calls.forwarded.length, 0)
   assert.deepEqual(calls.events, ['link', 'reply'])
   assert.deepEqual(calls.linkTasks, [
