@@ -1,0 +1,13 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(clerk *)",
+      "Bash(pnpm dlx clerk *)",
+      "Bash(pnpm dlx clerk@latest *)",
+      "Bash(npx clerk *)",
+      "Bash(npx clerk@latest *)",
+      "Bash(npx -y clerk *)",
+      "Bash(npx -y clerk@latest *)"
+    ]
+  }
+}
