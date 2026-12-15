@@ -8,11 +8,42 @@ The commands below are written for npm. If the project has a `pnpm-lock.yaml`, `
 
 - `npm install`
 - `npm run dev` starts the server with tsx in watch mode. It is for humans; do not start it to check your work.
-- `npm run build` compiles with tsc to `dist/`; `npm start` runs it.
+- `npm run build` compiles with tsc to `dist/`, then injects/uploads Sentry
+  source maps when `SENTRY_AUTH_TOKEN` is set; `npm start` runs it.
 
 `tsconfig.json` typechecks every source file, including the root-level
 `trigger.config.ts`, so it cannot pin `rootDir`/`outDir`. `tsconfig.build.json`
 adds those back and limits the emit to `src/`, which is what `npm run build` uses.
+
+## Sentry
+
+Sentry project `torciv/ai-assistant` watches the Hono app and the Trigger.dev
+worker. Both need `SENTRY_DSN`; deployed services need
+`SENTRY_ENVIRONMENT=production`. Trace sampling defaults to 1.0 locally and 0.1
+when `SENTRY_ENVIRONMENT=production`, otherwise use
+`SENTRY_TRACES_SAMPLE_RATE`. The Node SDK auto-detects
+`RAILWAY_GIT_COMMIT_SHA` as the release on Railway.
+
+- `instrument.mjs` is loaded before the app by `--import` in the `dev` and
+  `start` scripts. It loads `.env`, initializes Sentry, sends `console.warn` and
+  `console.error` messages as Sentry logs, and leaves Hono and Vercel AI
+  instrumentation to the SDK defaults. Request bodies, headers, cookies, user
+  info, query params, GenAI content, database query data, and stack locals are
+  disabled in `dataCollection`.
+- `src/trigger/init.ts` is auto-loaded by Trigger.dev. It initializes Sentry
+  with `defaultIntegrations: false`, because Trigger.dev runs its own
+  OpenTelemetry, and registers `tasks.onFailure` to capture exhausted task
+  failures with task, run, attempt, environment, and deployment metadata.
+  `beforeSend` fills Sentry's environment and release from the Trigger.dev
+  context. Sentry does not receive Trigger.dev's AI SDK spans; use Trigger.dev's
+  own traces for those.
+- Source maps: `tsconfig.build.json` emits them, and
+  `scripts/sentry-sourcemaps.mjs` injects debug IDs and uploads `dist/` after
+  `tsc` when a token is present. Trigger.dev deploy uploads use the Sentry
+  esbuild plugin in `trigger.config.ts`. Set `SENTRY_AUTH_TOKEN` to a Sentry
+  org auth token with the `org:ci` scope; keep it in `.env` or platform secrets
+  and never commit it. `SENTRY_ORG=torciv` and `SENTRY_PROJECT=ai-assistant` are
+  needed for the Railway build.
 
 ## Background tasks (Trigger.dev)
 
